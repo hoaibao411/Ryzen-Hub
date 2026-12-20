@@ -682,103 +682,7 @@ local function showAutoPage()
 	end)
 end
 
--- ===== Hop bang danh sach server cong khai cua Roblox (giong win) =====
-local HOP_TITLE = "Hop Server"
-local autoRejoinOn, timerOn, timerMin, timerStart = false, false, 10, os.clock()
-local hopStatus = nil
-local hopping = false
-
-local function setHopStatus(t)
-	if hopStatus and hopStatus.Parent then
-		hopStatus.Text = t
-	end
-end
-
-local function fetchPublicServers(maxPages)
-	local list, cursor = {}, nil
-	for _ = 1, maxPages do
-		local url = string.format("https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=Asc&limit=100", game.PlaceId)
-		if cursor then
-			url = url .. "&cursor=" .. urlEncode(cursor)
-		end
-		local raw, e = httpRaw(url)
-		if not raw then
-			return list, e
-		end
-		local ok, d = pcall(function()
-			return HttpService:JSONDecode(raw)
-		end)
-		if not ok or type(d) ~= "table" or type(d.data) ~= "table" then
-			return list, "Roblox tra ve du lieu khong hop le (co the bi gioi han toc do, thu lai sau)"
-		end
-		for _, sv in ipairs(d.data) do
-			if sv.id ~= game.JobId and (tonumber(sv.playing) or 0) < (tonumber(sv.maxPlayers) or MAX_PLAYERS) then
-				table.insert(list, sv)
-			end
-		end
-		cursor = d.nextPageCursor
-		if type(cursor) ~= "string" or cursor == "" then
-			break
-		end
-	end
-	return list
-end
-
-local function orderServers(list, mode)
-	if mode == "random" then
-		for i = #list, 2, -1 do
-			local j = math.random(i)
-			list[i], list[j] = list[j], list[i]
-		end
-	elseif mode == "less" then
-		table.sort(list, function(a, b)
-			return (tonumber(a.playing) or 0) < (tonumber(b.playing) or 0)
-		end)
-	elseif mode == "ping" then
-		table.sort(list, function(a, b)
-			return (tonumber(a.ping) or 9e9) < (tonumber(b.ping) or 9e9)
-		end)
-	end
-	return list
-end
-
-local function hopMode(mode)
-	if hopping then
-		return
-	end
-	hopping = true
-	task.spawn(function()
-		setHopStatus("Dang lay danh sach server...")
-		local list, err = fetchPublicServers(3)
-		if #list == 0 then
-			setHopStatus("Khong co server de nhay: " .. tostring(err or "danh sach rong"))
-			hopping = false
-			return
-		end
-		orderServers(list, mode)
-		for i = 1, math.min(#list, 5) do
-			local sv = list[i]
-			lastFail = nil
-			lastTpAt = os.clock()
-			setHopStatus(string.format("Dang nhay (%d/5): %s | %d/%d nguoi", i, string.sub(sv.id, 1, 8), tonumber(sv.playing) or 0, tonumber(sv.maxPlayers) or MAX_PLAYERS))
-			task.spawn(remoteJoin, sv.id)
-			local waited = 0
-			while waited < 7 and not lastFail do
-				task.wait(0.25)
-				waited += 0.25
-			end
-			if not lastFail then
-				hopping = false
-				return
-			end
-			setHopStatus("Server nay bi tu choi, thu server khac...")
-		end
-		setHopStatus("Da thu 5 server deu bi tu choi, bam lai sau it giay")
-		hopping = false
-	end)
-end
-
--- An bang loi do cua Roblox khi nhay server that bai; neu khong phai do nhay thi tu vao lai (neu bat)
+-- An bang loi do cua Roblox khi nhay server that bai (do script vua goi nhay)
 task.spawn(function()
 	pcall(function()
 		local CoreGui = game:GetService("CoreGui")
@@ -796,132 +700,10 @@ task.spawn(function()
 				pcall(function()
 					c:Destroy()
 				end)
-			elseif autoRejoinOn then
-				task.wait(2)
-				pcall(function()
-					TeleportService:Teleport(game.PlaceId, LocalPlayer)
-				end)
 			end
 		end)
 	end)
 end)
-
--- Tu hop theo thoi gian
-task.spawn(function()
-	while task.wait(1) do
-		if not gui.Parent then
-			return
-		end
-		if timerOn and not hopping and os.clock() - timerStart >= timerMin * 60 then
-			timerStart = os.clock()
-			hopMode("less")
-		end
-	end
-end)
-
-local function showHopPage()
-	clearBody()
-	pageTitle.Text = HOP_TITLE
-	pageToken += 1
-	local W, H = UDim2.new(0.5, -3, 0, 30), 36
-	local function cell(col, row, text)
-		local b = makeButton(body, text, UDim2.new(col * 0.5, col * 3, 0, row * H), W)
-		hoverEffect(b)
-		return b
-	end
-	cell(0, 0, "Hop Server (ngau nhien)").MouseButton1Click:Connect(function()
-		hopMode("random")
-	end)
-	cell(1, 0, "Hop Server It Nguoi").MouseButton1Click:Connect(function()
-		hopMode("less")
-	end)
-	cell(0, 1, "Hop Server Ping Thap").MouseButton1Click:Connect(function()
-		hopMode("ping")
-	end)
-	cell(1, 1, "Rejoin Server").MouseButton1Click:Connect(function()
-		lastTpAt = os.clock()
-		setHopStatus("Dang vao lai server...")
-		pcall(function()
-			if #game.Players:GetPlayers() <= 1 then
-				LocalPlayer:Kick("\nRejoin...")
-				task.wait()
-				TeleportService:Teleport(game.PlaceId, LocalPlayer)
-			else
-				remoteJoin(game.JobId)
-			end
-		end)
-	end)
-	cell(0, 2, "Copy JobId").MouseButton1Click:Connect(function()
-		local ok = pcall(function()
-			setclipboard(game.JobId)
-		end)
-		setHopStatus(ok and ("Da copy JobId: " .. game.JobId) or "Executor khong co setclipboard")
-	end)
-	local arBtn = cell(1, 2, "Tu vao lai khi disconnect: " .. (autoRejoinOn and "BAT" or "TAT"))
-	arBtn.MouseButton1Click:Connect(function()
-		autoRejoinOn = not autoRejoinOn
-		arBtn.Text = "  Tu vao lai khi disconnect: " .. (autoRejoinOn and "BAT" or "TAT")
-	end)
-	local box = new("TextBox", {
-		Size = UDim2.new(0.62, -3, 0, 30),
-		Position = UDim2.fromOffset(0, 3 * H),
-		BackgroundColor3 = COL.row,
-		Font = Enum.Font.Gotham,
-		TextSize = 13,
-		TextColor3 = COL.text,
-		PlaceholderText = "  Nhap JobId",
-		PlaceholderColor3 = COL.dim,
-		Text = "",
-		ClearTextOnFocus = false,
-		TextXAlignment = Enum.TextXAlignment.Left,
-		Parent = body,
-	}, { corner(6) })
-	local joinBtn = makeButton(body, "Join JobId", UDim2.new(0.62, 3, 0, 3 * H), UDim2.new(0.38, -3, 0, 30))
-	hoverEffect(joinBtn)
-	joinBtn.MouseButton1Click:Connect(function()
-		local id = string.gsub(box.Text, "%s", "")
-		if #id < 20 then
-			setHopStatus("JobId khong hop le")
-			return
-		end
-		lastFail = nil
-		lastTpAt = os.clock()
-		setHopStatus("Dang nhay toi " .. string.sub(id, 1, 8) .. "...")
-		task.spawn(remoteJoin, id)
-	end)
-	local tmBtn = cell(0, 4, "Tu hop theo gio: " .. (timerOn and "BAT" or "TAT"))
-	tmBtn.MouseButton1Click:Connect(function()
-		timerOn = not timerOn
-		timerStart = os.clock()
-		tmBtn.Text = "  Tu hop theo gio: " .. (timerOn and "BAT" or "TAT")
-	end)
-	local tmSel = cell(1, 4, "Moi " .. timerMin .. " phut (bam de doi)")
-	tmSel.MouseButton1Click:Connect(function()
-		local opts = { 5, 10, 15, 30, 60 }
-		local idx = 1
-		for i, v in ipairs(opts) do
-			if v == timerMin then
-				idx = i
-			end
-		end
-		timerMin = opts[idx % #opts + 1]
-		timerStart = os.clock()
-		tmSel.Text = "  Moi " .. timerMin .. " phut (bam de doi)"
-	end)
-	hopStatus = new("TextLabel", {
-		Size = UDim2.new(1, 0, 0, 36),
-		Position = UDim2.fromOffset(2, 5 * H + 2),
-		BackgroundTransparency = 1,
-		Font = Enum.Font.Gotham,
-		TextSize = 12,
-		TextColor3 = COL.dim,
-		TextXAlignment = Enum.TextXAlignment.Left,
-		TextYAlignment = Enum.TextYAlignment.Top,
-		TextWrapped = true,
-		Text = "San sang. Hop dung danh sach server cong khai cua Roblox, cung map.",
-		Parent = body,
-	})
-end
 
 -- ===== Sidebar =====
 local tabButtons = {}
@@ -931,9 +713,7 @@ local function selectTab(title)
 		b.BackgroundColor3 = (t == title) and COL.rowHover or COL.panel
 		b.TextColor3 = (t == title) and COL.text or COL.dim
 	end
-	if title == HOP_TITLE then
-		showHopPage()
-	elseif title == "Auto Hop" then
+	if title == "Auto Hop" then
 		showAutoPage()
 	else
 		showServerPage(title)
@@ -959,7 +739,6 @@ local function addTab(title, order)
 	end)
 end
 
-addTab(HOP_TITLE, -1)
 addTab("Auto Hop", 0)
 for i, g in ipairs(GROUPS) do
 	addTab(g.title, i)
@@ -976,4 +755,4 @@ end
 closeBtn.MouseButton1Click:Connect(destroy)
 env.RyzenHopMenu = { Destroy = destroy }
 
-selectTab(HOP_TITLE)
+selectTab("Auto Hop")
