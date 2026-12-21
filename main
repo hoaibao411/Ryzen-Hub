@@ -3177,8 +3177,53 @@ return Library
 		end
 		error("khong tai duoc RyzenMenu: " .. tostring(lastErr), 0)
 	end
-	local tr = (Prev and Prev.tr) or function(s)
+	local trBase = (Prev and Prev.tr) or function(s)
 		return s
+	end
+	-- ORIG[ban dich] = goc tieng Anh, ENG[goc] = true: de doi ngon ngu ngay khi dang mo menu (khong can vao lai game)
+	local ORIG, ENG = {}, {}
+	local function tr(s)
+		local r = trBase(s)
+		if type(s) == "string" then
+			ENG[s] = true
+			if r ~= s then
+				ORIG[r] = s
+			end
+		end
+		return r
+	end
+	local function RelabelMenu(lang)
+		local roots = {}
+		pcall(function()
+			if gethui then
+				table.insert(roots, gethui())
+			end
+		end)
+		table.insert(roots, game:GetService("CoreGui"))
+		pcall(function()
+			table.insert(roots, game:GetService("Players").LocalPlayer:FindFirstChildOfClass("PlayerGui"))
+		end)
+		for _, root in ipairs(roots) do
+			pcall(function()
+				for _, g in ipairs(root:GetChildren()) do
+					if g:IsA("ScreenGui") and g.Name:sub(1, 8) == "RyzenUI_" then
+						for _, d in ipairs(g:GetDescendants()) do
+							if d:IsA("TextLabel") or d:IsA("TextButton") then
+								local t = d.Text
+								if lang == "en" and ORIG[t] then
+									d.Text = ORIG[t]
+								elseif lang == "vi" and ENG[t] then
+									local v = trBase(t)
+									if v ~= t then
+										d.Text = v
+									end
+								end
+							end
+						end
+					end
+				end
+			end)
+		end
 	end
 	local okT, adaptedT = pcall(function()
 		local wm = getgenv().WinMenu
@@ -4056,9 +4101,13 @@ return Library
 			end)
 		end
 		function API.SetLanguage(code)
+			local r
 			if Prev and Prev.SetLanguage then
-				return Prev.SetLanguage(code)
+				r = Prev.SetLanguage(code)
 			end
+			local lang = (code == "vi" or code == "Tiếng Việt") and "vi" or "en"
+			task.spawn(RelabelMenu, lang)
+			return r
 		end
 		API.tr = tr
 		return API
