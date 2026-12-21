@@ -17539,6 +17539,7 @@ function BringMob(Q)
 		and (isnetworkowner2(t.Character.HumanoidRootPart))
 		and #d >= 2
 	then
+		local slot = 0
 		for Q, Q in pairs(d) do
 			sizepart(Q)
 			if not isnetworkowner2(Q.HumanoidRootPart) then
@@ -17546,7 +17547,11 @@ function BringMob(Q)
 				Instance.new("IntValue", Q).Name = "Ignored"
 				task.wait(0.3)
 			else
-				Q.HumanoidRootPart.CFrame = l * CFrame.new(0, math.random(0, 2), math.random(0, 2))
+				-- xep quai theo xoan oc (goc vang) de khong chong len nhau: chong cung 1 diem lam vat ly day quai van ra xa
+				slot = slot + 1
+				local ang = slot * 2.39996
+				local rad = 1.8 * math.sqrt(slot - 1)
+				Q.HumanoidRootPart.CFrame = l * CFrame.new(math.cos(ang) * rad, 0, math.sin(ang) * rad)
 				task.spawn(function()
 					local d = Q.Humanoid.Health
 					task.wait(2.2)
