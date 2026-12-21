@@ -17,16 +17,16 @@ local Library = {
 }
 
 local Theme = {
-	Bg = Color3.fromRGB(17, 15, 26),
-	Panel = Color3.fromRGB(28, 25, 42),
-	Row = Color3.fromRGB(38, 34, 58),
-	RowHover = Color3.fromRGB(48, 43, 72),
-	Accent = Color3.fromRGB(150, 95, 255),
-	Accent2 = Color3.fromRGB(90, 200, 255),
-	Text = Color3.fromRGB(242, 240, 250),
-	Sub = Color3.fromRGB(165, 160, 185),
-	Off = Color3.fromRGB(78, 73, 100),
-	Line = Color3.fromRGB(70, 62, 110),
+	Bg = Color3.fromRGB(52, 49, 76),
+	Panel = Color3.fromRGB(78, 73, 112),
+	Row = Color3.fromRGB(104, 97, 146),
+	RowHover = Color3.fromRGB(124, 116, 172),
+	Accent = Color3.fromRGB(165, 120, 255),
+	Accent2 = Color3.fromRGB(110, 210, 255),
+	Text = Color3.fromRGB(250, 248, 255),
+	Sub = Color3.fromRGB(212, 207, 232),
+	Off = Color3.fromRGB(132, 128, 162),
+	Line = Color3.fromRGB(150, 140, 205),
 }
 
 local Connections = {}
@@ -231,9 +231,11 @@ Elements.__index = Elements
 local function Row(container, title, desc, rightW)
 	local el = New("Frame", {
 		Parent = container, Size = UDim2.new(1, 0, 0, 38), AutomaticSize = Enum.AutomaticSize.Y,
-		BackgroundColor3 = Theme.Row, BackgroundTransparency = 0.25, BorderSizePixel = 0,
+		BackgroundColor3 = Theme.Row, BackgroundTransparency = 0.5, BorderSizePixel = 0,
 		LayoutOrder = #container:GetChildren(),
-	}, { Corner(8), Stroke(Theme.Line, 1, 0.65) })
+	}, { Corner(8), Stroke(Theme.Line, 1, 0.7) })
+	Connect(el.MouseEnter, function() Tw(el, 0.15, { BackgroundTransparency = 0.35 }) end)
+	Connect(el.MouseLeave, function() Tw(el, 0.2, { BackgroundTransparency = 0.5 }) end)
 	local holder = New("Frame", {
 		Parent = el, Position = UDim2.fromOffset(12, 0), Size = UDim2.new(1, -(24 + (rightW or 0)), 0, 0),
 		AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1,
@@ -252,8 +254,11 @@ local function Pill(parent, w, h, text)
 		Size = UDim2.fromOffset(w, h), BackgroundColor3 = Theme.Panel, BorderSizePixel = 0, AutoButtonColor = false,
 		Text = text or "", TextSize = 12, Font = Enum.Font.GothamMedium, TextColor3 = Theme.Text, TextTruncate = Enum.TextTruncate.AtEnd,
 	}, { Corner(7), Stroke(Theme.Accent, 1, 0.55) })
-	Connect(b.MouseEnter, function() Tw(b, 0.1, { BackgroundColor3 = Theme.RowHover }) end)
-	Connect(b.MouseLeave, function() Tw(b, 0.1, { BackgroundColor3 = Theme.Panel }) end)
+	local ps = New("UIScale", { Parent = b, Scale = 1 })
+	Connect(b.MouseEnter, function() Tw(b, 0.12, { BackgroundColor3 = Theme.RowHover }) Tw(ps, 0.2, { Scale = 1.05 }, Enum.EasingStyle.Back) end)
+	Connect(b.MouseLeave, function() Tw(b, 0.12, { BackgroundColor3 = Theme.Panel }) Tw(ps, 0.2, { Scale = 1 }, Enum.EasingStyle.Back) end)
+	Connect(b.MouseButton1Down, function() Tw(ps, 0.08, { Scale = 0.93 }) end)
+	Connect(b.MouseButton1Up, function() Tw(ps, 0.3, { Scale = 1.05 }, Enum.EasingStyle.Back) end)
 	return b
 end
 
@@ -310,6 +315,8 @@ function Elements:AddToggle(idx, cfg)
 		paint(false)
 		Fire(self, v)
 	end
+	Connect(track.MouseButton1Down, function() Tw(knob, 0.12, { Size = UDim2.fromOffset(21, 16) }) end)
+	Connect(track.MouseButton1Up, function() Tw(knob, 0.25, { Size = UDim2.fromOffset(16, 16) }, Enum.EasingStyle.Back) end)
 	Connect(track.MouseButton1Click, function() T:SetValue(not T.Value) end)
 	if cfg.Default then
 		T.Value = true
@@ -563,11 +570,12 @@ function Elements:AddDropdown(idx, cfg)
 		local y = bp.Y + bs.Y + 4
 		if y + h > vp.Y - 4 then y = math.max(4, bp.Y - h - 4) end
 		popup = New("Frame", {
-			Parent = gui, Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(170, h), ZIndex = 50,
+			Parent = gui, Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(170, 0), ZIndex = 50,
 			BackgroundColor3 = Theme.Bg, BorderSizePixel = 0, ClipsDescendants = true,
 		}, { Corner(9), Stroke(Theme.Accent, 1, 0.4) })
+		Tw(popup, 0.28, { Size = UDim2.fromOffset(170, h) })
 		local sc = New("ScrollingFrame", {
-			Parent = popup, Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 51,
+			Parent = popup, Size = UDim2.new(1, 0, 0, h), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 51,
 			ScrollBarThickness = 3, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y,
 		}, {
 			New("UIListLayout", { Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder }),
@@ -700,9 +708,10 @@ function Library:CreateWindow(cfg)
 
 	local Main = New("CanvasGroup", {
 		Name = "Window", Parent = gui, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
-		Size = size, BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.05, BorderSizePixel = 0, Active = true,
-	}, { Corner(12), Stroke(Theme.Accent, 1.5, 0.35), New("UIScale", { Scale = startScale }) })
-	New("UIGradient", { Parent = Main, Rotation = 90, Color = ColorSequence.new(Color3.fromRGB(34, 27, 58), Theme.Bg) })
+		Size = size, BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.1, BorderSizePixel = 0, Active = true,
+	}, { Corner(12), Stroke(Color3.fromRGB(190, 170, 255), 1.5, 0.35) })
+	local winScale = New("UIScale", { Parent = Main, Scale = startScale * 0.82 })
+	New("UIGradient", { Parent = Main, Rotation = 90, Color = ColorSequence.new(Color3.fromRGB(104, 96, 150), Color3.fromRGB(54, 51, 80)) })
 	Window.Main = Main
 
 	local TitleBar = New("Frame", { Parent = Main, Size = UDim2.new(1, 0, 0, TITLE_H), BackgroundTransparency = 1, Active = true })
@@ -764,10 +773,16 @@ function Library:CreateWindow(cfg)
 		self.Selected = i
 		for idx, t in pairs(self.Tabs) do
 			local sel = idx == i
-			Tw(t.Button, 0.15, { BackgroundTransparency = sel and 0.7 or 1 })
+			Tw(t.Button, 0.2, { BackgroundTransparency = sel and 0.55 or 1 })
 			Tw(t.Label, 0.15, { TextColor3 = sel and Theme.Text or Theme.Sub })
-			t.Bar.Visible = sel
 			t.Page.Visible = sel
+			if sel then
+				t.Bar.Visible = true
+				t.Bar.Size = UDim2.fromOffset(3, 0)
+				Tw(t.Bar, 0.35, { Size = UDim2.fromOffset(3, 18) }, Enum.EasingStyle.Back)
+			else
+				t.Bar.Visible = false
+			end
 		end
 		Heading.Text = target.Title
 		target.Page.Position = UDim2.fromOffset(0, 12)
@@ -793,7 +808,7 @@ function Library:CreateWindow(cfg)
 			TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
 		})
 		Connect(tab.Button.MouseEnter, function()
-			if Window.Selected ~= index then Tw(tab.Button, 0.1, { BackgroundTransparency = 0.85 }) end
+			if Window.Selected ~= index then Tw(tab.Button, 0.12, { BackgroundTransparency = 0.8 }) end
 		end)
 		Connect(tab.Button.MouseLeave, function()
 			if Window.Selected ~= index then Tw(tab.Button, 0.1, { BackgroundTransparency = 1 }) end
@@ -812,13 +827,22 @@ function Library:CreateWindow(cfg)
 		return setmetatable(tab, { __index = Elements })
 	end
 
+	-- loi cam on o goc duoi phai (giao dien lay cam hung tu Topi Hub)
+	New("TextLabel", {
+		Parent = Main, AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -12, 1, -5), Size = UDim2.fromOffset(260, 14),
+		BackgroundTransparency = 1, Text = "Thanks to Topi Hub (wzarii) for the UI inspiration", TextSize = 10,
+		Font = Enum.Font.Gotham, TextColor3 = Theme.Sub, TextTransparency = 0.35, TextXAlignment = Enum.TextXAlignment.Right, ZIndex = 5,
+	})
+
 	-- nut tron an/hien
 	local TS = 50
 	local toggle = New("TextButton", {
 		Name = "RyzenToggle", Parent = gui, Position = cfg.TTogglePosition or UDim2.fromOffset(20, 250), Size = UDim2.fromOffset(TS, TS),
-		BackgroundColor3 = Theme.Bg, BackgroundTransparency = 0.1, BorderSizePixel = 0, AutoButtonColor = false, Text = "", ZIndex = 100,
+		BackgroundColor3 = Theme.Panel, BackgroundTransparency = 0.1, BorderSizePixel = 0, AutoButtonColor = false, Text = "", ZIndex = 100,
 	}, { Corner(TS / 2), Stroke(Theme.Accent, 2, 0.1) })
 	local tscale = New("UIScale", { Parent = toggle, Scale = 1 })
+	Connect(toggle.MouseEnter, function() Tw(tscale, 0.25, { Scale = 1.1 }, Enum.EasingStyle.Back) end)
+	Connect(toggle.MouseLeave, function() Tw(tscale, 0.25, { Scale = 1 }, Enum.EasingStyle.Back) end)
 	New("ImageLabel", {
 		Parent = toggle, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(TS - 6, TS - 6),
 		BackgroundTransparency = 1, Image = cfg.ToggleImage or "rbxassetid://73114505204092", ZIndex = 101,
@@ -829,10 +853,13 @@ function Library:CreateWindow(cfg)
 		self.Minimized = not v
 		if v then
 			Main.GroupTransparency = 1
+			winScale.Scale = startScale * 0.82
 			Main.Visible = true
 			Tw(Main, 0.3, { GroupTransparency = 0 })
+			Tw(winScale, 0.45, { Scale = startScale }, Enum.EasingStyle.Back)
 		else
 			Tw(Main, 0.2, { GroupTransparency = 1 })
+			Tw(winScale, 0.25, { Scale = startScale * 0.85 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 			task.delay(0.22, function()
 				if self.Minimized and Main.Parent then Main.Visible = false end
 			end)
@@ -876,6 +903,7 @@ function Library:CreateWindow(cfg)
 
 	Main.GroupTransparency = 1
 	Tw(Main, 0.4, { GroupTransparency = 0 })
+	Tw(winScale, 0.6, { Scale = startScale }, Enum.EasingStyle.Back)
 
 	Library[#Library + 1] = Window
 	return Window
