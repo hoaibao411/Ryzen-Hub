@@ -225,7 +225,7 @@ local function collectText(root)
 	end
 	return out
 end
-function GetQuestText()
+local function readQuestText()
 	local lp = game:GetService("Players").LocalPlayer
 	local pg = lp and lp:FindFirstChild("PlayerGui")
 	if not pg then
@@ -256,6 +256,15 @@ function GetQuestText()
 	end
 	return table.concat(parts, " | ")
 end
+local _questText, _questTextAt = "", -1
+function GetQuestText()
+	local now = os.clock()
+	if now - _questTextAt > 0.03 then
+		_questText = readQuestText()
+		_questTextAt = now
+	end
+	return _questText
+end
 -- Quest hien tai co nhac toi `name` khong (khong phan biet hoa thuong, plain find)
 function QuestHas(name)
 	if not name then
@@ -265,10 +274,8 @@ function QuestHas(name)
 	if GetQuestText():lower():find(name, 1, true) then
 		return true
 	end
-	if GetQuestTitle() and GetQuestTitle():lower():find(name, 1, true) then
-		return true
-	end
-	return false
+	local title = GetQuestTitle()
+	return title ~= nil and title:lower():find(name, 1, true) ~= nil
 end
 -- Dung cho Elite Hunter: dam bao dang giu quest cua boss `name`.
 -- Tra ve true = co the danh boss ngay. Co cooldown de khong abandon/nhan lien tuc khi UI cap nhat cham.
@@ -292,6 +299,25 @@ function EnsureEliteQuest(name)
 	return QuestHas(name)
 end
 
+-- In loi cua cac vong lap: cung mot loi toi da 1 lan / 5 giay (in moi frame tu no da gay lag)
+do
+	local last, count = {}, 0
+	function WLogError(err)
+		local key = tostring(err)
+		local now = os.clock()
+		if last[key] and now - last[key] < 5 then
+			return
+		end
+		if not last[key] then
+			count = count + 1
+			if count > 100 then
+				last, count = {}, 1
+			end
+		end
+		last[key] = now
+		print(key)
+	end
+end
 Settings = {}
 HttpService = game:GetService("HttpService")
 FolderName = "W"
@@ -321,6 +347,38 @@ pcall(function()
 		end
 	end
 end)
+-- Ghi file gom lai: nhieu lan SaveSettings lien tiep (luc load, luc keo slider) chi ghi dia 1 lan / 0.5s.
+-- Truoc khi teleport thi ghi ngay de khong mat thay doi cuoi.
+do
+	local dirty, queued = false, false
+	function FlushSettings()
+		if not dirty then
+			return
+		end
+		if not isfolder(FolderName) then
+			makefolder(FolderName)
+		end
+		writefile(FolderName .. "/" .. SaveFileName, HttpService:JSONEncode(Settings))
+		dirty = false
+	end
+	function MarkSettingsDirty()
+		dirty = true
+		if queued then
+			return
+		end
+		queued = true
+		task.delay(0.5, function()
+			queued = false
+			local ok, err = pcall(FlushSettings)
+			if not ok then
+				warn("[Ryzen] khong luu duoc cau hinh: " .. tostring(err))
+			end
+		end)
+	end
+	game.Players.LocalPlayer.OnTeleport:Connect(function()
+		pcall(FlushSettings)
+	end)
+end
 function SaveSettings(b, t, A)
 	if A ~= nil then
 		Settings[b] = Settings[b] or {}
@@ -328,14 +386,12 @@ function SaveSettings(b, t, A)
 	elseif b ~= nil then
 		Settings[b] = t
 	end
-	if not isfolder(FolderName) then
-		makefolder(FolderName)
-	end
-	writefile(FolderName .. "/" .. SaveFileName, HttpService:JSONEncode(Settings))
+	MarkSettingsDirty()
 end
 if getgenv().Config then
 	Settings = getgenv().Config
 	SaveSettings()
+	FlushSettings()
 end
 function ReadSetting(tries)
 	tries = tries or 0
@@ -352,6 +408,7 @@ function ReadSetting(tries)
 			return {}
 		end
 		SaveSettings()
+		FlushSettings()
 		return ReadSetting(tries + 1)
 	end
 end
@@ -2203,7 +2260,6 @@ do
 --      AddInput/AddButton/AddParagraph/AddKeybind/AddSliderDropdown ; Library:Notify ; Library:Unload
 local TweenService = game:GetService("TweenService")
 local UIS = game:GetService("UserInputService")
-local RunService = game:GetService("RunService")
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 
@@ -2214,6 +2270,7 @@ local Library = {
 	BindCount = 0,
 	AutoSave = false,
 	Settings = {},
+	Translate = nil, -- function(text) -> text, ap dung luc dung giao dien (de doi ngon ngu ca voi tab chua mo)
 }
 
 local Theme = {
@@ -2280,6 +2337,79 @@ local function IsPress(i)
 	return i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch
 end
 
+-- Mot bo ket noi UIS duy nhat cho MOI thao tac keo + gan phim.
+-- Truoc day moi slider tu nghe InputChanged/InputEnded: 100 slider = 200 callback moi lan chuot nhuc nhich.
+local Drags = {}
+local ListeningBind
+local function BeginDrag(input, onMove, onEnd)
+	Drags[#Drags + 1] = { Input = input, Touch = input.UserInputType == Enum.UserInputType.Touch, Move = onMove, End = onEnd }
+end
+Connect(UIS.InputChanged, function(i)
+	if #Drags == 0 then return end
+	local mouse = i.UserInputType == Enum.UserInputType.MouseMovement
+	for _, d in ipairs(Drags) do
+		if (d.Touch and i == d.Input) or (not d.Touch and mouse) then d.Move(i) end
+	end
+end)
+Connect(UIS.InputEnded, function(i)
+	if #Drags == 0 or not IsPress(i) then return end
+	for n = #Drags, 1, -1 do
+		local d = Drags[n]
+		if i == d.Input or (not d.Touch and i.UserInputType == Enum.UserInputType.MouseButton1) then
+			table.remove(Drags, n)
+			d.End(i)
+		end
+	end
+end)
+Connect(UIS.InputBegan, function(i)
+	if not ListeningBind or i.UserInputType ~= Enum.UserInputType.Keyboard or i.KeyCode == Enum.KeyCode.Unknown then return end
+	ListeningBind(i.KeyCode.Name)
+end)
+
+----------------------------------------------------------------------
+-- Dung giao dien theo tab: phan tu tao ngay phan GIA TRI (Value, SetValue, Callback deu chay binh thuong),
+-- con Instance chi tao khi tab duoc mo lan dau.
+----------------------------------------------------------------------
+local BUILD_SLICE = 0.006 -- moi frame danh toi da 6ms de dung, tab lon khong lam dung hinh
+
+local function RunJob(job)
+	local ok, err = pcall(job.Build, job.Owner.Container, job.Order)
+	if not ok then warn("[RyzenMenu] loi dung giao dien: " .. tostring(err)) end
+end
+
+-- owner: tab hoac section. build(container, order) tao Instance.
+local function Mount(owner, build)
+	local tab = owner.Tab
+	local order = (owner.LastOrder or 0) + 1
+	owner.LastOrder = order
+	local job = { Owner = owner, Order = order, Build = build }
+	if tab.Queue then
+		tab.Queue[#tab.Queue + 1] = job
+	else
+		RunJob(job)
+	end
+end
+
+local function BuildTab(tab)
+	if tab.Building or not tab.Queue then return end
+	tab.Building = true
+	task.spawn(function()
+		local queue, n = tab.Queue, 1
+		local sliceAt = os.clock()
+		while n <= #queue do
+			if Library.Unloaded then return end
+			RunJob(queue[n])
+			queue[n] = false
+			n = n + 1
+			if os.clock() - sliceAt > BUILD_SLICE then
+				task.wait()
+				sliceAt = os.clock()
+			end
+		end
+		tab.Queue, tab.Building = nil, false
+	end)
+end
+
 local function GuiParent()
 	local ok, h = pcall(function() return gethui and gethui() end)
 	if ok and h then return h end
@@ -2339,86 +2469,81 @@ end
 ----------------------------------------------------------------------
 -- Thanh keo dung chung (Slider va SliderDropdown)
 ----------------------------------------------------------------------
-local function SliderBar(parent, min, max, rounding, suffix, onChange)
+local function SliderBar(min, max, rounding, suffix, onChange)
 	local S = { Min = min, Max = max, Value = min }
-	local row = New("Frame", { Parent = parent, Size = UDim2.new(1, 0, 0, 26), BackgroundTransparency = 1 })
-	local box = New("TextBox", {
-		Parent = row, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0),
-		Size = UDim2.fromOffset(58, 22), BackgroundColor3 = Theme.Panel, BorderSizePixel = 0,
-		ClearTextOnFocus = false, Text = "", TextSize = 12, Font = Enum.Font.GothamMedium, TextColor3 = Theme.Text,
-	}, { Corner(6), Stroke(Theme.Line, 1, 0.4) })
-	local rail = New("Frame", {
-		Parent = row, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 0, 0.5, 0),
-		Size = UDim2.new(1, -68, 0, 8), BackgroundColor3 = Theme.Off, BorderSizePixel = 0,
-	}, { Corner(4) })
-	local fill = New("Frame", { Parent = rail, Size = UDim2.new(0, 0, 1, 0), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0 }, { Corner(4) })
-	New("UIGradient", { Parent = fill, Color = ColorSequence.new(Theme.Accent, Theme.Accent2) })
-	local knob = New("Frame", {
-		Parent = rail, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, 0, 0.5, 0),
-		Size = UDim2.fromOffset(16, 16), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, ZIndex = 3,
-	}, { Corner(8), Stroke(Theme.Accent, 2, 0) })
+	local paint -- nil khi chua dung giao dien
 	local function round(n)
 		local m = 10 ^ rounding
 		return math.floor(n * m + 0.5) / m
 	end
-	local editing = false
 	-- fire: false = khong goi onChange, true = goi khi doi gia tri, "force" = luon goi
 	function S.Set(v, fire)
 		v = round(math.clamp(tonumber(v) or min, S.Min, S.Max))
 		local changed = v ~= S.Value
 		S.Value = v
-		local f = (S.Max == S.Min) and 0 or (v - S.Min) / (S.Max - S.Min)
-		fill.Size = UDim2.new(f, 0, 1, 0)
-		knob.Position = UDim2.new(f, 0, 0.5, 0)
-		if not editing then box.Text = tostring(v) .. (suffix or "") end
+		if paint then paint() end
 		if fire and (changed or fire == "force") then onChange(v) end
 	end
-	local dragging, dInput, locked = false, nil, nil
-	local function fromX(x)
-		local w = rail.AbsoluteSize.X
-		if w <= 0 then return end
-		S.Set(S.Min + (S.Max - S.Min) * math.clamp((x - rail.AbsolutePosition.X) / w, 0, 1), true)
+	function S.Mount(parent)
+		local row = New("Frame", { Parent = parent, Size = UDim2.new(1, 0, 0, 26), BackgroundTransparency = 1 })
+		local box = New("TextBox", {
+			Parent = row, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0),
+			Size = UDim2.fromOffset(58, 22), BackgroundColor3 = Theme.Panel, BorderSizePixel = 0,
+			ClearTextOnFocus = false, Text = "", TextSize = 12, Font = Enum.Font.GothamMedium, TextColor3 = Theme.Text,
+		}, { Corner(6), Stroke(Theme.Line, 1, 0.4) })
+		local rail = New("Frame", {
+			Parent = row, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 0, 0.5, 0),
+			Size = UDim2.new(1, -68, 0, 8), BackgroundColor3 = Theme.Off, BorderSizePixel = 0,
+		}, { Corner(4) })
+		local fill = New("Frame", { Parent = rail, Size = UDim2.new(0, 0, 1, 0), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0 }, { Corner(4) })
+		New("UIGradient", { Parent = fill, Color = ColorSequence.new(Theme.Accent, Theme.Accent2) })
+		local knob = New("Frame", {
+			Parent = rail, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, 0, 0.5, 0),
+			Size = UDim2.fromOffset(16, 16), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, ZIndex = 3,
+		}, { Corner(8), Stroke(Theme.Accent, 2, 0) })
+		local editing = false
+		paint = function()
+			local f = (S.Max == S.Min) and 0 or (S.Value - S.Min) / (S.Max - S.Min)
+			fill.Size = UDim2.new(f, 0, 1, 0)
+			knob.Position = UDim2.new(f, 0, 0.5, 0)
+			if not editing then box.Text = tostring(S.Value) .. (suffix or "") end
+		end
+		local dragging, locked = false, nil
+		local function fromX(x)
+			local w = rail.AbsoluteSize.X
+			if w <= 0 then return end
+			S.Set(S.Min + (S.Max - S.Min) * math.clamp((x - rail.AbsolutePosition.X) / w, 0, 1), true)
+		end
+		Connect(row.InputBegan, function(i)
+			if not IsPress(i) or dragging then return end
+			if i.Position.X > rail.AbsolutePosition.X + rail.AbsoluteSize.X + 6 then return end
+			dragging = true
+			locked = LockScroll(row)
+			Tw(knob, 0.12, { Size = UDim2.fromOffset(20, 20) })
+			fromX(i.Position.X)
+			BeginDrag(i, function(m) fromX(m.Position.X) end, function()
+				dragging = false
+				UnlockScroll(locked)
+				Tw(knob, 0.15, { Size = UDim2.fromOffset(16, 16) })
+			end)
+		end)
+		Connect(box.Focused, function()
+			editing = true
+			box.Text = ""
+		end)
+		Connect(box.FocusLost, function()
+			editing = false
+			local n = tonumber(box.Text)
+			if n then S.Set(n, true) end
+			box.Text = tostring(S.Value) .. (suffix or "")
+		end)
+		Connect(box:GetPropertyChangedSignal("Text"), function()
+			if not editing then return end
+			local c = box.Text:gsub("[^%d%.%-]", "")
+			if c ~= box.Text then box.Text = c end
+		end)
+		paint()
 	end
-	Connect(row.InputBegan, function(i)
-		if not IsPress(i) or dragging then return end
-		if i.Position.X > rail.AbsolutePosition.X + rail.AbsoluteSize.X + 6 then return end
-		dragging, dInput = true, i
-		locked = LockScroll(row)
-		Tw(knob, 0.12, { Size = UDim2.fromOffset(20, 20) })
-		fromX(i.Position.X)
-	end)
-	Connect(UIS.InputChanged, function(i)
-		if not dragging then return end
-		if dInput.UserInputType == Enum.UserInputType.Touch then
-			if i ~= dInput then return end
-		elseif i.UserInputType ~= Enum.UserInputType.MouseMovement then
-			return
-		end
-		fromX(i.Position.X)
-	end)
-	Connect(UIS.InputEnded, function(i)
-		if not dragging then return end
-		if i == dInput or (dInput.UserInputType == Enum.UserInputType.MouseButton1 and i.UserInputType == Enum.UserInputType.MouseButton1) then
-			dragging = false
-			UnlockScroll(locked)
-			Tw(knob, 0.15, { Size = UDim2.fromOffset(16, 16) })
-		end
-	end)
-	Connect(box.Focused, function()
-		editing = true
-		box.Text = ""
-	end)
-	Connect(box.FocusLost, function()
-		editing = false
-		local n = tonumber(box.Text)
-		if n then S.Set(n, true) end
-		box.Text = tostring(S.Value) .. (suffix or "")
-	end)
-	Connect(box:GetPropertyChangedSignal("Text"), function()
-		if not editing then return end
-		local c = box.Text:gsub("[^%d%.%-]", "")
-		if c ~= box.Text then box.Text = c end
-	end)
 	return S
 end
 
@@ -2428,11 +2553,19 @@ end
 local Elements = {}
 Elements.__index = Elements
 
-local function Row(container, title, desc, rightW)
+local function T_(text)
+	local f = Library.Translate
+	if not f or not text or text == "" then return text end
+	local ok, res = pcall(f, text)
+	return ok and res or text
+end
+
+local function Row(container, order, title, desc, rightW)
+	title, desc = T_(title), T_(desc)
 	local el = New("Frame", {
 		Parent = container, Size = UDim2.new(1, 0, 0, 38), AutomaticSize = Enum.AutomaticSize.Y,
 		BackgroundColor3 = Theme.Row, BackgroundTransparency = 0.5, BorderSizePixel = 0,
-		LayoutOrder = #container:GetChildren(),
+		LayoutOrder = order,
 	}, { Corner(8), Stroke(Theme.Line, 1, 0.7) })
 	Connect(el.MouseEnter, function() Tw(el, 0.15, { BackgroundTransparency = 0.35 }) end)
 	Connect(el.MouseLeave, function() Tw(el, 0.2, { BackgroundTransparency = 0.5 }) end)
@@ -2463,65 +2596,87 @@ local function Pill(parent, w, h, text)
 end
 
 function Elements:AddParagraph(cfg)
-	local _, t, d = Row(self.Container, cfg.Title, cfg.Content or "", 0)
-	d.Visible = true
+	local title, desc = cfg.Title or "", cfg.Content or ""
+	local showDesc = true
+	local t, d
+	Mount(self, function(container, order)
+		local _
+		_, t, d = Row(container, order, title, desc, 0)
+		d.Visible = showDesc
+	end)
 	local P = {}
-	function P:SetTitle(v) t.Text = v end
-	function P:SetDesc(v) d.Text = v d.Visible = v ~= "" end
+	function P:SetTitle(v)
+		title = v
+		if t then t.Text = v end
+	end
+	function P:SetDesc(v)
+		desc, showDesc = v, v ~= ""
+		if d then
+			d.Text = v
+			d.Visible = showDesc
+		end
+	end
 	return P
 end
 
 function Elements:AddButton(cfg)
-	local el = Row(self.Container, cfg.Title, cfg.Description, 100)
-	local b = Pill(el, 88, 26, cfg.ButtonText or "Click")
-	Connect(b.MouseButton1Click, function()
-		Tw(b, 0.08, { BackgroundColor3 = Theme.Accent })
-		task.delay(0.12, function() if b.Parent then Tw(b, 0.25, { BackgroundColor3 = Theme.Panel }) end end)
-		if cfg.Callback then task.spawn(cfg.Callback) end
+	local text = cfg.ButtonText or "Click"
+	local b
+	Mount(self, function(container, order)
+		local el = Row(container, order, cfg.Title, cfg.Description, 100)
+		b = Pill(el, 88, 26, text)
+		Connect(b.MouseButton1Click, function()
+			Tw(b, 0.08, { BackgroundColor3 = Theme.Accent })
+			task.delay(0.12, function() if b.Parent then Tw(b, 0.25, { BackgroundColor3 = Theme.Panel }) end end)
+			if cfg.Callback then task.spawn(cfg.Callback) end
+		end)
 	end)
 	local B = {}
-	function B:SetText(v) b.Text = tostring(v) end
+	function B:SetText(v)
+		text = tostring(v)
+		if b then b.Text = text end
+	end
 	return B
 end
 
 function Elements:AddToggle(idx, cfg)
 	local T = Option("Toggle", cfg)
-	T.Value = false
-	local el = Row(self.Container, cfg.Title, cfg.Description, 56)
-	local track = New("TextButton", {
-		Parent = el, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -12, 0.5, 0), Size = UDim2.fromOffset(42, 22),
-		BackgroundColor3 = Theme.Off, BorderSizePixel = 0, AutoButtonColor = false, Text = "",
-	}, { Corner(11) })
-	local knob = New("Frame", {
-		Parent = track, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 3, 0.5, 0), Size = UDim2.fromOffset(16, 16),
-		BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0,
-	}, { Corner(8) })
-	local function paint(instant)
-		local on = T.Value
-		local col = on and Theme.Accent or Theme.Off
-		local pos = UDim2.new(0, on and 23 or 3, 0.5, 0)
-		if instant then
-			track.BackgroundColor3 = col
-			knob.Position = pos
-		else
-			Tw(track, 0.2, { BackgroundColor3 = col })
-			Tw(knob, 0.25, { Position = pos }, Enum.EasingStyle.Back)
-		end
-	end
+	T.Value = cfg.Default and true or false
+	local paint
 	function T:SetValue(v)
 		v = v and true or false
 		if v == self.Value then return end
 		self.Value = v
-		paint(false)
+		if paint then paint(false) end
 		Fire(self, v)
 	end
-	Connect(track.MouseButton1Down, function() Tw(knob, 0.12, { Size = UDim2.fromOffset(21, 16) }) end)
-	Connect(track.MouseButton1Up, function() Tw(knob, 0.25, { Size = UDim2.fromOffset(16, 16) }, Enum.EasingStyle.Back) end)
-	Connect(track.MouseButton1Click, function() T:SetValue(not T.Value) end)
-	if cfg.Default then
-		T.Value = true
+	Mount(self, function(container, order)
+		local el = Row(container, order, cfg.Title, cfg.Description, 56)
+		local track = New("TextButton", {
+			Parent = el, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -12, 0.5, 0), Size = UDim2.fromOffset(42, 22),
+			BackgroundColor3 = Theme.Off, BorderSizePixel = 0, AutoButtonColor = false, Text = "",
+		}, { Corner(11) })
+		local knob = New("Frame", {
+			Parent = track, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 3, 0.5, 0), Size = UDim2.fromOffset(16, 16),
+			BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0,
+		}, { Corner(8) })
+		paint = function(instant)
+			local on = T.Value
+			local col = on and Theme.Accent or Theme.Off
+			local pos = UDim2.new(0, on and 23 or 3, 0.5, 0)
+			if instant then
+				track.BackgroundColor3 = col
+				knob.Position = pos
+			else
+				Tw(track, 0.2, { BackgroundColor3 = col })
+				Tw(knob, 0.25, { Position = pos }, Enum.EasingStyle.Back)
+			end
+		end
+		Connect(track.MouseButton1Down, function() Tw(knob, 0.12, { Size = UDim2.fromOffset(21, 16) }) end)
+		Connect(track.MouseButton1Up, function() Tw(knob, 0.25, { Size = UDim2.fromOffset(16, 16) }, Enum.EasingStyle.Back) end)
+		Connect(track.MouseButton1Click, function() T:SetValue(not T.Value) end)
 		paint(true)
-	end
+	end)
 	T.Idx = idx
 	Library.Options[idx] = T
 	return T
@@ -2529,14 +2684,17 @@ end
 
 function Elements:AddSlider(idx, cfg)
 	local S = Option("Slider", cfg)
-	local _, _, _, holder = Row(self.Container, cfg.Title, cfg.Description, 0)
-	local bar = SliderBar(holder, cfg.Min or 0, cfg.Max or 100, cfg.Rounding or 0, cfg.Suffix, function(v)
+	local bar = SliderBar(cfg.Min or 0, cfg.Max or 100, cfg.Rounding or 0, cfg.Suffix, function(v)
 		S.Value = v
 		Fire(S, v)
 	end)
 	bar.Set(cfg.Default or cfg.Min or 0, false)
 	S.Value = bar.Value
 	S.Min, S.Max = bar.Min, bar.Max
+	Mount(self, function(container, order)
+		local _, _, _, holder = Row(container, order, cfg.Title, cfg.Description, 0)
+		bar.Mount(holder)
+	end)
 	function S:SetValue(v, force)
 		bar.Set(v, force and "force" or true)
 	end
@@ -2548,26 +2706,37 @@ end
 function Elements:AddInput(idx, cfg)
 	local I = Option("Input", cfg)
 	I.Value = cfg.Default or ""
-	local el = Row(self.Container, cfg.Title, cfg.Description, 170)
-	local tb = New("TextBox", {
-		Parent = el, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0), Size = UDim2.fromOffset(156, 26),
-		BackgroundColor3 = Theme.Panel, BorderSizePixel = 0, ClearTextOnFocus = false, Text = I.Value,
-		PlaceholderText = cfg.Placeholder or "", PlaceholderColor3 = Theme.Sub, TextColor3 = Theme.Text, TextSize = 12,
-		Font = Enum.Font.Gotham, ClipsDescendants = true,
-	}, { Corner(7), Stroke(Theme.Accent, 1, 0.55), New("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) }) })
-	Connect(tb:GetPropertyChangedSignal("Text"), function()
-		if cfg.Numeric then
-			local c = tb.Text:gsub("[^%d%.%-]", "")
+	local tb
+	local function clean(v)
+		return cfg.Numeric and (v:gsub("[^%d%.%-]", "")) or v
+	end
+	Mount(self, function(container, order)
+		local el = Row(container, order, cfg.Title, cfg.Description, 170)
+		tb = New("TextBox", {
+			Parent = el, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0), Size = UDim2.fromOffset(156, 26),
+			BackgroundColor3 = Theme.Panel, BorderSizePixel = 0, ClearTextOnFocus = false, Text = I.Value,
+			PlaceholderText = cfg.Placeholder or "", PlaceholderColor3 = Theme.Sub, TextColor3 = Theme.Text, TextSize = 12,
+			Font = Enum.Font.Gotham, ClipsDescendants = true,
+		}, { Corner(7), Stroke(Theme.Accent, 1, 0.55), New("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) }) })
+		Connect(tb:GetPropertyChangedSignal("Text"), function()
+			local c = clean(tb.Text)
 			if c ~= tb.Text then tb.Text = c return end
-		end
-		I.Value = tb.Text
-		if not cfg.Finished then Fire(I, I.Value) end
+			I.Value = tb.Text
+			if not cfg.Finished then Fire(I, I.Value) end
+		end)
+		Connect(tb.FocusLost, function()
+			I.Value = tb.Text
+			if cfg.Finished then Fire(I, I.Value) end
+		end)
 	end)
-	Connect(tb.FocusLost, function()
-		I.Value = tb.Text
-		if cfg.Finished then Fire(I, I.Value) end
-	end)
-	function I:SetValue(v) tb.Text = tostring(v) end
+	function I:SetValue(v)
+		v = tostring(v)
+		if tb then tb.Text = v return end
+		v = clean(v)
+		if v == I.Value then return end
+		I.Value = v
+		if not cfg.Finished then Fire(I, v) end
+	end
 	I.Idx = idx
 	Library.Options[idx] = I
 	return I
@@ -2584,32 +2753,42 @@ function Elements:AddKeybind(idx, cfg)
 		return nil
 	end
 	K.Value = valid(cfg.Default) or "LeftControl"
-	local el = Row(self.Container, cfg.Title, cfg.Description, 110)
-	local b = Pill(el, 98, 26, KeyShow[K.Value] or K.Value)
+	local b
+	local function show()
+		if b then b.Text = KeyShow[K.Value] or K.Value end
+	end
 	local listening = false
+	local onKey
 	local function stop()
 		if not listening then return end
 		listening = false
+		if ListeningBind == onKey then ListeningBind = nil end
 		task.defer(function() Library.BindCount = math.max(Library.BindCount - 1, 0) end)
-		b.Text = KeyShow[K.Value] or K.Value
+		show()
 	end
 	function K:SetValue(v)
 		local n = valid(v)
 		if not n then return end
 		self.Value = n
 		stop()
-		b.Text = KeyShow[n] or n
+		show()
 		Fire(self, n)
 	end
-	Connect(b.MouseButton1Click, function()
-		if listening then stop() return end
-		listening = true
-		Library.BindCount = Library.BindCount + 1
-		b.Text = "..."
-	end)
-	Connect(UIS.InputBegan, function(i)
-		if not listening or i.UserInputType ~= Enum.UserInputType.Keyboard or i.KeyCode == Enum.KeyCode.Unknown then return end
-		K:SetValue(i.KeyCode.Name)
+	onKey = function(name)
+		if name then K:SetValue(name) else stop() end
+	end
+	Mount(self, function(container, order)
+		local el = Row(container, order, cfg.Title, cfg.Description, 110)
+		b = Pill(el, 98, 26, "")
+		show()
+		Connect(b.MouseButton1Click, function()
+			if listening then stop() return end
+			if ListeningBind then ListeningBind(nil) end -- chi mot nut duoc cho phim tai mot thoi diem
+			listening = true
+			ListeningBind = onKey
+			Library.BindCount = Library.BindCount + 1
+			b.Text = "..."
+		end)
 	end)
 	Fire(K, K.Value)
 	K.Idx = idx
@@ -2622,33 +2801,21 @@ function Elements:AddSliderDropdown(idx, cfg)
 	K.Value = {}
 	K.Opened = false
 	local items = cfg.Items or {}
-	local el, _, descLbl, holder = Row(self.Container, cfg.Title, cfg.Description, 40)
-	local head = Pill(el, 28, 26, "v")
-	head.AnchorPoint = Vector2.new(1, 0)
-	head.Position = UDim2.new(1, -10, 0, 6)
-	local body = New("Frame", {
-		Parent = holder, LayoutOrder = 3, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
-		BackgroundTransparency = 1, Visible = false,
-	}, { New("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }) })
-	local byName = {}
-	local base = cfg.Description or ""
+	local byName, bars = {}, {}
+	local descLbl, body, head
 	local function summary()
-		if cfg.Summary == false then return end
+		if cfg.Summary == false or not descLbl then return end
 		local p = {}
 		for _, it in ipairs(items) do
 			p[#p + 1] = it.Name .. " " .. tostring(K.Value[it.Name]) .. (it.Suffix or "")
 		end
-		local s = table.concat(p, "  |  ")
-		descLbl.Text = (base ~= "" and (base .. "\n") or "") .. s
+		local base = T_(cfg.Description or "")
+		descLbl.Text = (base ~= "" and (base .. "\n") or "") .. table.concat(p, "  |  ")
 		descLbl.Visible = true
 	end
 	for n, it in ipairs(items) do
 		local name = it.Name or ("Item " .. n)
-		local wrap = New("Frame", { Parent = body, LayoutOrder = n, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1 },
-			{ New("UIListLayout", { Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder }) })
-		Label(wrap, name, 12, Theme.Sub, false, { LayoutOrder = 1 })
-		local hb = New("Frame", { Parent = wrap, LayoutOrder = 2, Size = UDim2.new(1, 0, 0, 26), BackgroundTransparency = 1 })
-		local bar = SliderBar(hb, it.Min or 0, it.Max or 100, it.Rounding or 0, it.Suffix, function(v)
+		local bar = SliderBar(it.Min or 0, it.Max or 100, it.Rounding or 0, it.Suffix, function(v)
 			K.Value[name] = v
 			summary()
 			Fire(K, K.Value, name, v)
@@ -2656,8 +2823,8 @@ function Elements:AddSliderDropdown(idx, cfg)
 		bar.Set(it.Default or it.Min or 0, false)
 		K.Value[name] = bar.Value
 		byName[name] = bar
+		bars[n] = { Name = name, Bar = bar }
 	end
-	summary()
 	function K:SetItem(name, v)
 		local b = byName[name]
 		if b then b.Set(v, true) end
@@ -2668,12 +2835,38 @@ function Elements:AddSliderDropdown(idx, cfg)
 			for n, v in pairs(t) do self:SetItem(n, v) end
 		end
 	end
+	local mounted = false
 	local function open(v)
 		K.Opened = v
+		if not body then return end
+		-- cac slider con chi dung khi bung ra lan dau
+		if v and not mounted then
+			mounted = true
+			for n, e in ipairs(bars) do
+				local wrap = New("Frame", { Parent = body, LayoutOrder = n, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1 },
+					{ New("UIListLayout", { Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder }) })
+				Label(wrap, e.Name, 12, Theme.Sub, false, { LayoutOrder = 1 })
+				local hb = New("Frame", { Parent = wrap, LayoutOrder = 2, Size = UDim2.new(1, 0, 0, 26), BackgroundTransparency = 1 })
+				e.Bar.Mount(hb)
+			end
+		end
 		body.Visible = v
 		head.Text = v and "^" or "v"
 	end
-	Connect(head.MouseButton1Click, function() open(not K.Opened) end)
+	Mount(self, function(container, order)
+		local el, _, lbl, holder = Row(container, order, cfg.Title, cfg.Description, 40)
+		descLbl = lbl
+		head = Pill(el, 28, 26, "v")
+		head.AnchorPoint = Vector2.new(1, 0)
+		head.Position = UDim2.new(1, -10, 0, 6)
+		body = New("Frame", {
+			Parent = holder, LayoutOrder = 3, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+			BackgroundTransparency = 1, Visible = false,
+		}, { New("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }) })
+		summary()
+		Connect(head.MouseButton1Click, function() open(not K.Opened) end)
+		if K.Opened then open(true) end
+	end)
 	function K:Open() open(true) end
 	function K:Close() open(false) end
 	function K:Toggle() open(not K.Opened) end
@@ -2690,10 +2883,9 @@ function Elements:AddDropdown(idx, cfg)
 	D.Value = D.Multi and {} or nil
 	D.ClickOrder = (D.Multi and cfg.ClickOrder) and true or false
 	D.Order = {}
-	local el, _, descLbl = Row(self.Container, cfg.Title, cfg.Description, 150)
-	local base = cfg.Description or ""
-	local box = Pill(el, 134, 26, "--")
+	local el, descLbl, box
 	local function show()
+		if not box then return end
 		local txt = "--"
 		if D.Multi then
 			local out = {}
@@ -2703,6 +2895,7 @@ function Elements:AddDropdown(idx, cfg)
 				local chain = {}
 				for _, v in ipairs(D.Order) do if D.Value[v] then chain[#chain + 1] = tostring(v) end end
 				local line = table.concat(chain, " -> ")
+				local base = T_(cfg.Description or "")
 				local full = base
 				if line ~= "" then full = (base ~= "" and (base .. "\n") or "") .. line end
 				descLbl.Text = full
@@ -2808,15 +3001,16 @@ function Elements:AddDropdown(idx, cfg)
 			end
 		end
 		refresh()
-		conns[#conns + 1] = RunService.RenderStepped:Connect(function()
-			local main = el:FindFirstAncestor("Window")
-			if main and (not main.Parent or not main.Visible) then close() end
-		end)
+		local main = el:FindFirstAncestor("Window")
+		if main then
+			conns[#conns + 1] = main:GetPropertyChangedSignal("Visible"):Connect(function()
+				if not main.Visible then close() end
+			end)
+			conns[#conns + 1] = main.AncestryChanged:Connect(function()
+				if not main.Parent then close() end
+			end)
+		end
 	end
-	Connect(box.MouseButton1Click, function()
-		if D.Opened then close() else open() end
-	end)
-
 	local def = cfg.Default
 	if D.Multi then
 		local dict = {}
@@ -2831,25 +3025,36 @@ function Elements:AddDropdown(idx, cfg)
 		if type(def) == "number" then def = D.Values[def] end
 		D.Value = def
 	end
-	show()
+	Mount(self, function(container, order)
+		local _
+		el, _, descLbl = Row(container, order, cfg.Title, cfg.Description, 150)
+		box = Pill(el, 134, 26, "--")
+		show()
+		Connect(box.MouseButton1Click, function()
+			if D.Opened then close() else open() end
+		end)
+	end)
 	D.Idx = idx
 	Library.Options[idx] = D
 	return D
 end
 
 function Elements:AddSection(title)
-	local holder = New("Frame", {
-		Parent = self.Container, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1,
-		LayoutOrder = #self.Container:GetChildren(),
-	}, {
-		New("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }),
-		New("UIPadding", { PaddingTop = UDim.new(0, 4) }),
-	})
-	Label(holder, title or "Section", 13, Theme.Accent, true, { LayoutOrder = 0 })
-	local content = New("Frame", {
-		Parent = holder, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = 1,
-	}, { New("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }) })
-	return setmetatable({ Container = content }, Elements)
+	local section = { Tab = self.Tab }
+	Mount(self, function(container, order)
+		local holder = New("Frame", {
+			Parent = container, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1,
+			LayoutOrder = order,
+		}, {
+			New("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }),
+			New("UIPadding", { PaddingTop = UDim.new(0, 4) }),
+		})
+		Label(holder, T_(title or "Section"), 13, Theme.Accent, true, { LayoutOrder = 0 })
+		section.Container = New("Frame", {
+			Parent = holder, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = 1,
+		}, { New("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }) })
+	end)
+	return setmetatable(section, Elements)
 end
 
 ----------------------------------------------------------------------
@@ -2942,18 +3147,13 @@ function Library:CreateWindow(cfg)
 	local minBtn = TitleButton(-46, "-")
 
 	-- keo cua so
-	local dragging, dStart, dPos = false, nil, nil
 	Connect(TitleBar.InputBegan, function(i)
-		if IsPress(i) then dragging, dStart, dPos = true, i.Position, Main.Position end
-	end)
-	Connect(UIS.InputChanged, function(i)
-		if dragging and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
-			local d = i.Position - dStart
+		if not IsPress(i) then return end
+		local dStart, dPos = i.Position, Main.Position
+		BeginDrag(i, function(m)
+			local d = m.Position - dStart
 			Main.Position = UDim2.new(dPos.X.Scale, dPos.X.Offset + d.X, dPos.Y.Scale, dPos.Y.Offset + d.Y)
-		end
-	end)
-	Connect(UIS.InputEnded, function(i)
-		if IsPress(i) then dragging = false end
+		end, function() end)
 	end)
 
 	-- thanh tab
@@ -2974,9 +3174,11 @@ function Library:CreateWindow(cfg)
 	function Window:SelectTab(i)
 		local target = self.Tabs[i]
 		if not target then return end
+		local prev = self.Selected
 		self.Selected = i
-		for idx, t in pairs(self.Tabs) do
-			local sel = idx == i
+		if not self.Minimized then BuildTab(target) end
+		-- chi dung vao tab vua roi va tab moi; cac tab khac von da o trang thai tat
+		local function apply(t, sel)
 			Tw(t.Button, 0.2, { BackgroundTransparency = sel and 0.55 or 1 })
 			Tw(t.Label, 0.15, { TextColor3 = sel and Theme.Text or Theme.Sub })
 			t.Page.Visible = sel
@@ -2988,6 +3190,8 @@ function Library:CreateWindow(cfg)
 				t.Bar.Visible = false
 			end
 		end
+		if prev and prev ~= i and self.Tabs[prev] then apply(self.Tabs[prev], false) end
+		apply(target, true)
 		Heading.Text = target.Title
 		target.Page.Position = UDim2.fromOffset(0, 12)
 		Tw(target.Page, 0.25, { Position = UDim2.fromOffset(0, 0) })
@@ -3026,6 +3230,8 @@ function Library:CreateWindow(cfg)
 			New("UIPadding", { PaddingRight = UDim.new(0, 8), PaddingBottom = UDim.new(0, 6) }),
 		})
 		tab.Container = tab.Page
+		tab.Tab = tab
+		tab.Queue = {}
 		self.Tabs[index] = tab
 		if index == 1 then self:SelectTab(1) end
 		return setmetatable(tab, { __index = Elements })
@@ -3056,6 +3262,8 @@ function Library:CreateWindow(cfg)
 	function Window:SetVisible(v)
 		self.Minimized = not v
 		if v then
+			local current = self.Tabs[self.Selected]
+			if current then BuildTab(current) end
 			Main.GroupTransparency = 1
 			winScale.Scale = startScale * 0.82
 			Main.Visible = true
@@ -3082,28 +3290,19 @@ function Library:CreateWindow(cfg)
 		if i.KeyCode == k or i.KeyCode.Name == k then Window:Minimize() end
 	end)
 
-	do
-		local pressing, moved, sPos, sIn = false, false, nil, nil
-		Connect(toggle.InputBegan, function(i)
-			if IsPress(i) then pressing, moved, sPos, sIn = true, false, toggle.Position, i.Position end
-		end)
-		Connect(UIS.InputChanged, function(i)
-			if not pressing then return end
-			if i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch then
-				local d = i.Position - sIn
-				if moved or d.Magnitude > 6 then
-					moved = true
-					toggle.Position = UDim2.new(sPos.X.Scale, sPos.X.Offset + d.X, sPos.Y.Scale, sPos.Y.Offset + d.Y)
-				end
+	Connect(toggle.InputBegan, function(i)
+		if not IsPress(i) then return end
+		local moved, sPos, sIn = false, toggle.Position, i.Position
+		BeginDrag(i, function(m)
+			local d = m.Position - sIn
+			if moved or d.Magnitude > 6 then
+				moved = true
+				toggle.Position = UDim2.new(sPos.X.Scale, sPos.X.Offset + d.X, sPos.Y.Scale, sPos.Y.Offset + d.Y)
 			end
+		end, function()
+			if not moved then Window:Minimize() end
 		end)
-		Connect(UIS.InputEnded, function(i)
-			if pressing and IsPress(i) then
-				pressing = false
-				if not moved then Window:Minimize() end
-			end
-		end)
-	end
+	end)
 
 	Main.GroupTransparency = 1
 	Tw(Main, 0.4, { GroupTransparency = 0 })
@@ -3117,7 +3316,11 @@ function Library:Unload()
 	if self.Unloaded then return end
 	self.Unloaded = true
 	for _, c in ipairs(Connections) do pcall(function() c:Disconnect() end) end
+	table.clear(Connections)
+	table.clear(Drags)
+	ListeningBind = nil
 	if Gui then Destroy(Gui) end
+	Gui, NotifyHolder = nil, nil
 	for i = #self, 1, -1 do self[i] = nil end
 end
 
@@ -3447,10 +3650,17 @@ return Library
 				local opt = reg(title, "textlabel", { text = title })
 				local ret = box:AddParagraph({ Title = title })
 				local obj = {}
+				local shown
 				function obj.SetText(a, b)
 					local t = tostring(pick(a, b))
 					opt.text = t
-					ret:SetTitle(tr(t))
+					-- chu co so (dong ho, bo dem) thi dich thang, KHONG ghi vao bang ENG/ORIG:
+					-- moi giay mot chuoi moi se lam bang phinh mai
+					local text = t:find("%d") and trBase(t) or tr(t)
+					if text ~= shown then
+						shown = text
+						ret:SetTitle(text)
+					end
 				end
 				function obj.GetText()
 					return opt.text
@@ -4106,6 +4316,13 @@ return Library
 				r = Prev.SetLanguage(code)
 			end
 			local lang = (code == "vi" or code == "Tiếng Việt") and "vi" or "en"
+			-- tab chua mo chua co chu tren man hinh: dich ngay luc dung
+			Library.Translate = function(text)
+				if lang == "en" then
+					return ORIG[text] or text
+				end
+				return ENG[text] and trBase(text) or text
+			end
 			task.spawn(RelabelMenu, lang)
 			return r
 		end
@@ -4407,7 +4624,7 @@ SectionShopFighting.CreateToggle({ Title = "Black Leg", Desc = nil, Default = fa
 					getgenv().BackupTween(R.HumanoidRootPart.CFrame * CFrame.new(0, 4, 4))
 				end)
 				if K then
-					print(K)
+					WLogError(K)
 				end
 			end
 		end)
@@ -4427,7 +4644,7 @@ SectionShopFighting.CreateToggle({ Title = "Fishman Karate", Desc = nil, Default
 					getgenv().BackupTween(R.HumanoidRootPart.CFrame * CFrame.new(0, 4, 4))
 				end)
 				if K then
-					print(K)
+					WLogError(K)
 				end
 			end
 		end)
@@ -4990,15 +5207,10 @@ do
 	strokeGrad.Rotation = 20
 	strokeGrad.Parent = stroke
 	-- vien lap lanh: xoay gradient lien tuc
-	task.spawn(function()
-		local rot = 20
-		while gui.Parent do
-			rot = (rot + 2) % 360
-			pcall(function()
-				strokeGrad.Rotation = rot
-			end)
-			task.wait(0.03)
-		end
+	pcall(function()
+		game:GetService("TweenService")
+			:Create(strokeGrad, TweenInfo.new(5.4, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, -1), { Rotation = 380 })
+			:Play()
 	end)
 	local padding = Instance.new("UIPadding")
 	padding.PaddingLeft = UDim.new(0, 14)
@@ -6139,10 +6351,12 @@ end
 function HopServer(R)
 	local function m()
 		for E = 1, 100, 1 do
-			for l, Q in pairs((game:GetService("ReplicatedStorage").__ServerBrowser:InvokeServer(E))) do
+			local page = game:GetService("ReplicatedStorage").__ServerBrowser:InvokeServer(E)
+			local visited = CheckJobIdServer()
+			for l, Q in pairs(page) do
 				local rg = Settings["Hop Server Region"]
 				local okRegion = not rg or rg == "Any" or (type(Q) == "table" and string.find(tostring(Q.Region), rg, 1, true) == 1)
-				if okRegion and l ~= game.JobId and not table.find(CheckJobIdServer(), l) then
+				if okRegion and l ~= game.JobId and not table.find(visited, l) then
 					game:GetService("ReplicatedStorage").__ServerBrowser:InvokeServer("teleport", l)
 					writefile("W/Jobid.json", game:GetService("HttpService"):JSONEncode(K))
 					getgenv().limit_type("clearAll")
@@ -6428,6 +6642,7 @@ function GetOldestLocation()
 	return m
 end
 spawn(function()
+	local slowAt = 0
 	while wait(0.25) do
 		local R, R = pcall(function()
 			local m = game.workspace.DistributedGameTime
@@ -6454,6 +6669,11 @@ spawn(function()
 					getgenv().GoCollectChest = true
 				end
 			end
+			-- Phan duoi quet map + goi remote: 2 giay mot lan la du cho bang trang thai (dong ho o tren van 0.25s)
+			if tick() - slowAt < 2 then
+				return
+			end
+			slowAt = tick()
 			if DetectEliteHunter() then
 				StatusEliteHunter.SetText("Elite Hunter: \226\156\133")
 			else
@@ -6507,7 +6727,7 @@ spawn(function()
 			StatusMoon.SetText("Moon Phase: " .. CheckMoon() .. " | " .. function8())
 		end)
 		if R then
-			print(R)
+			WLogError(R)
 		end
 	end
 end)
@@ -14672,6 +14892,38 @@ function SetNoClip(l)
 		end
 	end
 end
+-- Danh sach BasePart cua nhan vat: chi dung lai khi co part them/bot, thay cho GetDescendants moi frame.
+do
+	local owner, parts, dirty, conns = nil, {}, true, {}
+	local function mark(d)
+		if d:IsA("BasePart") then
+			dirty = true
+		end
+	end
+	function NoclipCharacter(char)
+		if char ~= owner then
+			for _, c in ipairs(conns) do
+				c:Disconnect()
+			end
+			owner, dirty = char, true
+			conns = { char.DescendantAdded:Connect(mark), char.DescendantRemoving:Connect(mark) }
+		end
+		if dirty then
+			dirty = false
+			parts = {}
+			for _, d in ipairs(char:GetDescendants()) do
+				if d:IsA("BasePart") then
+					parts[#parts + 1] = d
+				end
+			end
+		end
+		for _, p in ipairs(parts) do
+			if p.CanCollide then
+				p.CanCollide = false
+			end
+		end
+	end
+end
 function ToggleNoclip()
 	if
 		Settings["Start Farm"]
@@ -15100,17 +15352,33 @@ getgenv().TweenGuidePart = nil
 getgenv().TweenConnection = nil
 getgenv().TweenInProgress = false
 getgenv().lastTarget = nil
-local function V(N)
-	local y, x
-	for _i4, P in ipairs(workspace._WorldOrigin.Locations:GetChildren()) do
-		if P:IsA("BasePart") and not P:GetAttribute("IgnoreInTracking") then
-			local k = (P.Position - N).Magnitude
-			if not y or k < y then
-				y, x = k, P
+local V
+do
+	-- toTarget goi ham nay 4 lan moi frame: nho danh sach dia danh 1 giay thay vi hoi engine tung part
+	local list, builtAt = nil, 0
+	V = function(N)
+		local now = os.clock()
+		if not list or now - builtAt > 1 then
+			list, builtAt = {}, now
+			for _, P in ipairs(workspace._WorldOrigin.Locations:GetChildren()) do
+				if P:IsA("BasePart") and not P:GetAttribute("IgnoreInTracking") then
+					list[#list + 1] = { P, P.Position }
+				end
 			end
 		end
+		local y, x
+		for _, e in ipairs(list) do
+			local k = (e[2] - N).Magnitude
+			if not y or k < y then
+				y, x = k, e[1]
+			end
+		end
+		if x and not x.Parent then -- dao vua bien mat: dung lai danh sach
+			list = nil
+			return V(N)
+		end
+		return x
 	end
-	return x
 end
 local function N(y)
 	local x = V(y)
@@ -16643,7 +16911,7 @@ spawn(function()
 			end
 		end)
 		if G then
-			print(G)
+			WLogError(G)
 		end
 	end
 end)
@@ -17397,16 +17665,34 @@ function DetectItemPlr(E)
 		return true
 	end
 end
+-- Part cua tung quai, nho trong 1 giay: sizepart bi goi moi frame cho ca dan
+do
+	local cache = setmetatable({}, { __mode = "k" })
+	function MobParts(mob)
+		local now = os.clock()
+		local hit = cache[mob]
+		if hit and now - hit.at < 1 then
+			return hit.parts
+		end
+		local parts = {}
+		for _, d in ipairs(mob:GetDescendants()) do
+			if d:IsA("Part") or d:IsA("MeshPart") then
+				parts[#parts + 1] = d
+			end
+		end
+		cache[mob] = { at = now, parts = parts }
+		return parts
+	end
+end
 function sizepart(E)
 	AttackingMob = E
 	if not E or not E.Parent or not E:FindFirstChild("HumanoidRootPart") then
 		return
 	end
 	if t:DistanceFromCharacter(E.HumanoidRootPart.Position) <= 50 then
-		local l, Q, d = next, E:GetDescendants()
-		for E, E in l, Q, d do
-			if (E:IsA("Part") or (E:IsA("MeshPart"))) and E.CanCollide then
-				E.CanCollide = false
+		for _, part in ipairs(MobParts(E)) do
+			if part.CanCollide then
+				part.CanCollide = false
 			end
 		end
 	end
@@ -17434,16 +17720,13 @@ function DetectMob(Q)
 	return I
 end
 function CheckNameBoss(Q)
-	local d, I, _ = next, game.ReplicatedStorage:GetChildren()
-	for o, o in d, I, _ do
-		if (typeof(Q) == "table" and (table.find(Q, o.Name)) or o.Name == Q) and (IsMobAlive(o)) then
-			return o
-		end
-	end
-	d, _, I = next, game.Workspace.Enemies:GetChildren()
-	for o, o in d, _, I do
-		if (typeof(Q) == "table" and (table.find(Q, o.Name)) or o.Name == Q) and (IsMobAlive(o)) then
-			return o
+	local isList = typeof(Q) == "table"
+	for _, folder in ipairs({ game.ReplicatedStorage, game.Workspace.Enemies }) do
+		for _, o in ipairs(folder:GetChildren()) do
+			local name = o.Name
+			if (name == Q or isList and table.find(Q, name)) and IsMobAlive(o) then
+				return o
+			end
 		end
 	end
 end
@@ -17516,18 +17799,49 @@ function DetectPartMobBring(Q, d, I, _)
 		end
 	end
 end
-function isnetworkowner2(Q)
-	local d, I, _ = next, game.Workspace.Characters:GetChildren()
-	for o, o in d, I, _ do
-		if
-			o.Name ~= t.Name
-			and (o:FindFirstChild("HumanoidRootPart"))
-			and (o.HumanoidRootPart.Position - Q.Position).Magnitude <= 300
-		then
-			return false
+do
+	-- BringMob hoi ham nay cho tung con quai: chup vi tri nguoi choi 1 lan / 0.1s roi dung chung
+	local others, at = {}, -1
+	function isnetworkowner2(Q)
+		local now = os.clock()
+		if now - at > 0.1 then
+			at, others = now, {}
+			for _, o in ipairs(game.Workspace.Characters:GetChildren()) do
+				local root = o.Name ~= t.Name and o:FindFirstChild("HumanoidRootPart")
+				if root then
+					others[#others + 1] = root.Position
+				end
+			end
+		end
+		local pos = Q.Position
+		for _, p in ipairs(others) do
+			if (p - pos).Magnitude <= 300 then
+				return false
+			end
+		end
+		return true
+	end
+end
+-- Moi con quai chi co 1 thread theo doi "keo ma khong mat mau"; truoc day moi nhip keo lai mo them 1 thread/con
+do
+	local watching = setmetatable({}, { __mode = "k" })
+	local function watch(mob)
+		pcall(function()
+			local hp = mob.Humanoid.Health
+			task.wait(2.2)
+			if mob.Parent and mob.Humanoid.Health == hp and not mob:FindFirstChild("Ignored") then
+				mob.HumanoidRootPart.CFrame = mob.WorldPivot
+				Instance.new("IntValue", mob).Name = "Ignored"
+			end
+		end)
+		watching[mob] = nil
+	end
+	WatchPulledMob = function(mob)
+		if not watching[mob] then
+			watching[mob] = true
+			task.spawn(watch, mob)
 		end
 	end
-	return true
 end
 function BringMob(Q)
 	if not Settings["Bring Mob"] then
@@ -17574,12 +17888,13 @@ function BringMob(Q)
 			I ~= Q
 			and I.Name == Q.Name
 			and not I:FindFirstChild("Ignored")
+			and #d < o
 			and (IsMobAlive(I))
+			-- so khoang cach (re) truoc, isnetworkowner2 (quet moi nguoi choi) sau cung
+			and (I.HumanoidRootPart.Position - l.Position).Magnitude <= _
 			and (isnetworkowner2(I.HumanoidRootPart))
 		then
-			if (I.HumanoidRootPart.Position - l.Position).Magnitude <= _ and #d < o then
-				table.insert(d, I)
-			end
+			table.insert(d, I)
 		end
 	end
 	if
@@ -17601,15 +17916,7 @@ function BringMob(Q)
 				local ang = slot * 2.39996
 				local rad = 1.8 * math.sqrt(slot - 1)
 				Q.HumanoidRootPart.CFrame = l * CFrame.new(math.cos(ang) * rad, 0, math.sin(ang) * rad)
-				task.spawn(function()
-					local d = Q.Humanoid.Health
-					task.wait(2.2)
-					if Q.Humanoid.Health == d and not Q:FindFirstChild("Ignored") then
-						Q.HumanoidRootPart.CFrame = Q.WorldPivot
-						Instance.new("IntValue", Q).Name = "Ignored"
-						task.wait(0.3)
-					end
-				end)
+				WatchPulledMob(Q)
 			end
 			getgenv().DaBringMob = true
 		end
@@ -17796,7 +18103,7 @@ SettingFarmMainSection.CreateToggle(
 						end
 					end)
 					if _ then
-						print(_)
+						WLogError(_)
 					end
 				end
 			end)
@@ -18588,6 +18895,12 @@ function DetectPartSpawnMob(V, H)
 			end
 		end
 	end
+	-- getnilinstances rat nang: cung mot ten quai khong co thi 2 giay moi tim lai
+	WNilScan = WNilScan or {}
+	if tick() - (WNilScan[V] or 0) < 2 then
+		return nil
+	end
+	WNilScan[V] = tick()
 	for _i19, F in pairs(getnilinstances()) do
 		if F:IsA("Part") then
 			local J = string.find(F.Name, "Lv.") and (B(F.Name)) or F.Name
@@ -19201,8 +19514,8 @@ function FarmMethod()
 				if Settings["Hop Find Less Eyes for Tyrant"] and HopLessEyesTyrant() then
 					return
 				end
-				local V = workspace:FindFirstChild("Map", true)
-					and (workspace.Map:FindFirstChild("TikiOutpost", true))
+				local V = workspace:FindFirstChild("Map")
+					and (workspace.Map:FindFirstChild("TikiOutpost"))
 					and (workspace.Map.TikiOutpost:FindFirstChild("IslandModel", true))
 				if V then
 					local Y, H, C, J =
@@ -19348,7 +19661,7 @@ spawn(function()
 			end
 		end)
 		if f then
-			print(f)
+			WLogError(f)
 		end
 	end
 end)
@@ -20705,7 +21018,7 @@ task.spawn(function()
 			end
 		end)
 		if V then
-			print(V)
+			WLogError(V)
 		end
 	end
 end)
@@ -20739,7 +21052,7 @@ EventEasterSection.CreateToggle(
 						end
 					end)
 					if y then
-						print(y)
+						WLogError(y)
 					end
 				end
 			end)
@@ -21121,7 +21434,7 @@ FishingSection.CreateToggle(
 						end
 					end)
 					if P then
-						print(P)
+						WLogError(P)
 					end
 				end
 			end)
@@ -21140,7 +21453,7 @@ FishingSection.CreateToggle(
 						X.InvokeServer("FishingNPC", "SellFish")
 					end)
 					if V then
-						print(V)
+						WLogError(V)
 					end
 				end
 			end)
@@ -21163,7 +21476,7 @@ FishingSection.CreateToggle(
 						end
 					end)
 					if V then
-						print(V)
+						WLogError(V)
 					end
 				end
 			end)
@@ -21238,7 +21551,7 @@ FishingSection.CreateToggle(
 						task.wait(2)
 					end)
 					if V then
-						print(V)
+						WLogError(V)
 					end
 				end
 			end)
@@ -21293,7 +21606,7 @@ AttackAllMobSection.CreateToggle(
 					end
 				end)
 				if _ then
-					print(_)
+					WLogError(_)
 				end
 			end
 		end)
@@ -21652,7 +21965,7 @@ QuestDragonSection.CreateToggle(
 						AutoQuestDojo()
 					end)
 					if P then
-						print(P)
+						WLogError(P)
 					end
 				end
 			end)
@@ -21910,7 +22223,7 @@ QuestDragonSection.CreateToggle(
 						AutoDragonHunter()
 					end)
 					if P then
-						print(P)
+						WLogError(P)
 					end
 				end
 			end)
@@ -22131,7 +22444,7 @@ FarmChestSection.CreateToggle(
 						AutoChest()
 					end)
 					if P then
-						print(P)
+						WLogError(P)
 					end
 				end
 			end)
@@ -22519,7 +22832,7 @@ AutoKillMobSection.CreateToggle({ Title = "Kill Mob", Desc = nil, Default = Sett
 					FarmSelectMob()
 				end)
 				if P then
-					print(P)
+					WLogError(P)
 				end
 			end
 		end)
@@ -22818,13 +23131,13 @@ DevilFruitSection.CreateToggle(
 ESPSection.CreateToggle({ Title = "ESP Fruit", Desc = nil, Default = Settings["ESP Fruit"] or false }, function(b)
 	if b then
 		spawn(function()
-			while Settings["ESP Fruit"] and (wait()) do
-				local s, s = pcall(function()
-					EspFruit()
-				end)
-				if s then
-					print(s)
+			while Settings["ESP Fruit"] do
+				local ok, res = pcall(EspFruit)
+				if not ok then
+					print(res)
 				end
+				-- khong con trai moi thi quet thua ra, khong duyet workspace 30 lan/giay
+				task.wait((not ok or res == false) and 0.25 or 0.03)
 			end
 		end)
 	end
@@ -23122,7 +23435,7 @@ RaidsSection.CreateToggle({ Title = "Auto Raid", Desc = nil, Default = Settings[
 					end
 				end)
 				if E then
-					print(E)
+					WLogError(E)
 				end
 			end
 		end)
@@ -23357,7 +23670,7 @@ MultiRaidsSection.CreateToggle(
 						Multiraid(Settings["Select Raid"])
 					end)
 					if E then
-						print(E)
+						WLogError(E)
 					end
 				end
 			end)
@@ -23559,7 +23872,7 @@ DungeonJoinSection.CreateToggle(
 					end
 				end)
 				if E then
-					print(E)
+					WLogError(E)
 				end
 			end
 		end)
@@ -25621,7 +25934,7 @@ LeviathanEventSection.CreateToggle(
 						AutoFindLeviathan()
 					end)
 					if g then
-						print(g)
+						WLogError(g)
 					end
 				end
 			end)
@@ -25652,7 +25965,7 @@ LeviathanEventSection.CreateToggle(
 						end
 					end)
 					if g then
-						print(g)
+						WLogError(g)
 					end
 				end
 			end)
@@ -25670,7 +25983,7 @@ LeviathanEventSection.CreateToggle(
 						DestroyIDK()
 					end)
 					if g then
-						print(g)
+						WLogError(g)
 					end
 				end
 			end)
@@ -25934,7 +26247,7 @@ LeviathanEventSection.CreateToggle(
 						AutoAttackLeviathan()
 					end)
 					if X then
-						print(X)
+						WLogError(X)
 					end
 				end
 			end)
@@ -26050,7 +26363,7 @@ LeviathanEventSection.CreateToggle(
 						ShootHeartLeviathan()
 					end)
 					if s then
-						print(s)
+						WLogError(s)
 					end
 				end
 			end)
@@ -26371,6 +26684,20 @@ local function X(I, _)
 	J.TextScaled = true
 	J.TextSize = 14
 	J.TextWrapped = true
+	-- noi nut 1 lan; truoc day noi lai MOI FRAME nen bay cang lau cang lag
+	local function nudge(v)
+		local root = getRoot(I.Character)
+		local mover = root and root:FindFirstChild(s)
+		if mover then
+			mover.Velocity = v
+		end
+	end
+	J.MouseButton1Click:Connect(function()
+		nudge(Vector3.new(0, -20, 0))
+	end)
+	H.MouseButton1Click:Connect(function()
+		nudge(Vector3.new(0, 20, 0))
+	end)
 	l = game:GetService("RunService").RenderStepped:Connect(function()
 		y = getRoot(I.Character)
 		P = workspace.CurrentCamera
@@ -26394,12 +26721,6 @@ local function X(I, _)
 			if g.Z < 0 then
 				l.Velocity = l.Velocity - P.CFrame.LookVector * (g.Z * ((_ and vehicleflyspeed or iyflyspeed) * 50))
 			end
-			J.MouseButton1Click:Connect(function()
-				l.Velocity = Vector3.new(0, -20, 0)
-			end)
-			H.MouseButton1Click:Connect(function()
-				l.Velocity = Vector3.new(0, 20, 0)
-			end)
 		end
 	end)
 end
@@ -26744,7 +27065,7 @@ RaceDracoSection.CreateToggle(
 						AutoUpgradeRaceDraco()
 					end)
 					if s then
-						print(s)
+						WLogError(s)
 					end
 				end
 			end)
@@ -26892,7 +27213,7 @@ ToggleAutoTrialDraco = RaceDracoSection.CreateToggle(
 						end
 					end)
 					if s then
-						print(s)
+						WLogError(s)
 					end
 				end
 			end)
@@ -27597,7 +27918,7 @@ RaceDracoSection.CreateToggle(
 						FullyDraco()
 					end)
 					if R then
-						print(R)
+						WLogError(R)
 					end
 				end
 			end)
@@ -28082,7 +28403,7 @@ RaceNormalSection.CreateToggle(
 						UpgradeRaceV2AndV3()
 					end)
 					if R then
-						print(R)
+						WLogError(R)
 					end
 				end
 			end)
@@ -28270,7 +28591,7 @@ RaceNormalSection.CreateToggle(
 						GetCyborg()
 					end)
 					if R then
-						print(R)
+						WLogError(R)
 					end
 				end
 			end)
@@ -28419,7 +28740,7 @@ RaceNormalSection.CreateToggle(
 						GetRaceGhoul()
 					end)
 					if R then
-						print(R)
+						WLogError(R)
 					end
 				end
 			end)
@@ -28675,7 +28996,7 @@ getgenv().ToggleAutoChooseGears = RaceV4Section.CreateToggle(
 						ChooseGearV4()
 					end)
 					if R then
-						print(R)
+						WLogError(R)
 					end
 				end
 			end)
@@ -28744,7 +29065,7 @@ RaceV4Section.CreateToggle(
 						end
 					end)
 					if R then
-						print(R)
+						WLogError(R)
 					end
 				end
 			end)
@@ -29497,7 +29818,7 @@ GetItemsSection.CreateToggle(
 						GetRainBowHaki()
 					end)
 					if R then
-						print(R)
+						WLogError(R)
 					end
 				end
 			end)
@@ -29852,7 +30173,7 @@ GetItemsSection.CreateToggle(
 						AutoSoulGuitar()
 					end)
 					if R then
-						print(R)
+						WLogError(R)
 					end
 				end
 			end)
@@ -30356,7 +30677,7 @@ GetItemsSection.CreateToggle({ Title = "Auto CDK", Desc = nil, Default = Setting
 					GetCDK()
 				end)
 				if R then
-					print(R)
+					WLogError(R)
 				end
 			end
 		end)
@@ -30423,7 +30744,7 @@ GetItemsSection.CreateToggle({ Title = "Auto Yama", Desc = nil, Default = Settin
 					GetYama()
 				end)
 				if R then
-					print(R)
+					WLogError(R)
 				end
 			end
 		end)
@@ -30520,7 +30841,7 @@ GetItemsSection.CreateToggle(
 						GetTushita()
 					end)
 					if R then
-						print(R)
+						WLogError(R)
 					end
 				end
 			end)
@@ -31158,7 +31479,7 @@ MasteryWeaponSection.CreateToggle(
 						end
 					end)
 					if f then
-						print(f)
+						WLogError(f)
 					end
 				end
 			end)
@@ -31426,7 +31747,7 @@ UpgradeWeaponSection.CreateToggle(
 						AutoUpgradeWeapon("Sword")
 					end)
 					if f then
-						print(f)
+						WLogError(f)
 					end
 				end
 			end)
@@ -31444,7 +31765,7 @@ UpgradeWeaponSection.CreateToggle(
 						AutoUpgradeWeapon("Gun")
 					end)
 					if f then
-						print(f)
+						WLogError(f)
 					end
 				end
 			end)
@@ -31937,7 +32258,7 @@ FarmingVolcanoSection.CreateToggle(
 						AutoAttackVolcano()
 					end)
 					if f then
-						print(f)
+						WLogError(f)
 					end
 				end
 			end)
@@ -32463,7 +32784,7 @@ FullyVolcanoSection.CreateToggle(
 						FullyEventVolcano()
 					end)
 					if s then
-						print(s)
+						WLogError(s)
 					end
 				end
 			end)
@@ -32579,6 +32900,9 @@ if not (Drawing and Drawing.new) then
 					return state[k]
 				end,
 				__newindex = function(_, k, v)
+					if state[k] == v then
+						return
+					end
 					state[k] = v
 					local f = apply[k]
 					if f then
@@ -32611,11 +32935,16 @@ function EspSpawnBerry()
 		g.Center = true
 		g.Font = 1
 		spawn(function()
+			local lastDist
 			repeat
 				task.wait()
 				local f, R = game.workspace.CurrentCamera:WorldToViewportPoint(b.Parent.WorldPivot.Position)
 				if R then
-					g.Text = s .. " (" .. math.round(t:DistanceFromCharacter(b.Parent.WorldPivot.Position)) .. ")"
+					local dist = math.round(t:DistanceFromCharacter(b.Parent.WorldPivot.Position))
+					if dist ~= lastDist then
+						lastDist = dist
+						g.Text = s .. " (" .. dist .. ")"
+					end
 					g.Position = Vector2.new(f.X, f.Y - 20)
 					g.Visible = true
 				else
@@ -32653,14 +32982,16 @@ function EspIsland()
 		X.Center = true
 		X.Font = 1
 		spawn(function()
+			local lastDist
 			repeat
 				task.wait()
 				local g, f = game.workspace.CurrentCamera:WorldToViewportPoint(b:GetAttribute("CFrame").Position)
 				if f then
-					X.Text = b.Name
-						.. " ("
-						.. math.round(t:DistanceFromCharacter(b:GetAttribute("CFrame").Position))
-						.. ")"
+					local dist = math.round(t:DistanceFromCharacter(b:GetAttribute("CFrame").Position))
+					if dist ~= lastDist then
+						lastDist = dist
+						X.Text = b.Name .. " (" .. dist .. ")"
+					end
 					X.Position = Vector2.new(g.X, g.Y - 20)
 					X.Visible = true
 				else
@@ -32771,7 +33102,7 @@ end
 function EspFruit()
 	local b = GetEspFruit()
 	if not b then
-		return
+		return false
 	end
 	local s, X = GetFruitName(b), b:FindFirstChild("Handle")
 	if not X then
@@ -32807,14 +33138,18 @@ function EspFruit()
 	R.Color = Color3.fromRGB(0, 0, 0)
 	R.Transparency = 0.4
 	spawn(function()
+		local lastDist
 		repeat
 			task.wait()
 			if X then
 				local m, E = workspace.CurrentCamera:WorldToViewportPoint(X.Position)
 				if E then
-					f.Text = s .. " [" .. math.round(t:DistanceFromCharacter(X.Position)) .. "m]"
+					local dist = math.round(t:DistanceFromCharacter(X.Position))
+					if dist ~= lastDist then
+						lastDist = dist
+						f.Text = s .. " [" .. dist .. "m]"
+					end
 					f.Position = Vector2.new(m.X, m.Y - 20)
-					f.Color = g
 					f.Visible = true
 					local s = f.TextBounds
 					R.Position = Vector2.new(f.Position.X - s.X / 2 - 4, f.Position.Y - 2)
@@ -32842,6 +33177,9 @@ function DetectPlayerESP()
 end
 function ESPPlayer()
 	local b = DetectPlayerESP()
+	if not b then
+		return false
+	end
 	if b then
 		local s = Instance.new("IntValue", b)
 		s.Name = "Ignored"
@@ -32867,6 +33205,7 @@ function ESPPlayer()
 		H.Center = true
 		H.Font = 1
 		spawn(function()
+			local lastDist, lastHp, lastMax
 			repeat
 				task.wait()
 				local ok = pcall(function()
@@ -32879,12 +33218,20 @@ function ESPPlayer()
 					end
 					local g, f = game.workspace.CurrentCamera:WorldToViewportPoint(hrp.Position)
 					if f then
-						X.Text = b.Name .. " (" .. math.round(t:DistanceFromCharacter(hrp.Position)) .. "m)"
+						local dist = math.round(t:DistanceFromCharacter(hrp.Position))
+						if dist ~= lastDist then
+							lastDist = dist
+							X.Text = b.Name .. " (" .. dist .. "m)"
+						end
 						X.Position = Vector2.new(g.X, g.Y - 24)
 						X.Visible = true
-						local ratio = math.clamp(hum.Health / math.max(hum.MaxHealth, 1), 0, 1)
-						H.Text = "HP " .. math.floor(hum.Health) .. " / " .. math.floor(hum.MaxHealth)
-						H.Color = Color3.fromRGB(255 * (1 - ratio) + 80 * ratio, 80 + 175 * ratio, 90)
+						local hp, maxHp = hum.Health, hum.MaxHealth
+						if hp ~= lastHp or maxHp ~= lastMax then
+							lastHp, lastMax = hp, maxHp
+							local ratio = math.clamp(hp / math.max(maxHp, 1), 0, 1)
+							H.Text = "HP " .. math.floor(hp) .. " / " .. math.floor(maxHp)
+							H.Color = Color3.fromRGB(255 * (1 - ratio) + 80 * ratio, 80 + 175 * ratio, 90)
+						end
 						H.Position = Vector2.new(g.X, g.Y - 6)
 						H.Visible = true
 					else
@@ -32908,10 +33255,9 @@ end
 ESPSection.CreateToggle({ Title = "ESP Player", Desc = nil, Default = Settings["ESP Player"] or false }, function(b)
 	if b then
 		spawn(function()
-			while Settings["ESP Player"] and (wait()) do
-				pcall(function()
-					ESPPlayer()
-				end)
+			while Settings["ESP Player"] do
+				local ok, res = pcall(ESPPlayer)
+				task.wait((not ok or res == false) and 0.25 or 0.03)
 			end
 		end)
 	end
@@ -33037,11 +33383,7 @@ UtilPlayerSection.CreateToggle(
 				local conn = game:GetService("RunService").Stepped:Connect(function()
 					local _, ch = WinHum()
 					if ch then
-						for _, p in ipairs(ch:GetDescendants()) do
-							if p:IsA("BasePart") and p.CanCollide then
-								p.CanCollide = false
-							end
-						end
+						NoclipCharacter(ch)
 					end
 				end)
 				while Settings["Noclip Walk"] do
@@ -33207,6 +33549,7 @@ do
 			return
 		end
 		task.spawn(function()
+			local owner, found, scannedAt = nil, {}, 0
 			while infSoru do
 				task.wait(0.2)
 				pcall(function()
@@ -33214,12 +33557,19 @@ do
 					if not soru then
 						return
 					end
-					for _, fn in ipairs(getgc()) do
-						if typeof(fn) == "function" and getfenv(fn).script == soru then
-							for _, uv in ipairs(getupvalues(fn)) do
-								if typeof(uv) == "table" then
-									uv.LastUse = 0
-								end
+					-- getgc quet toan bo bo nho: chi quet khi hoi sinh, chua tim thay, hoac moi 15 giay
+					if owner ~= soru or #found == 0 or tick() - scannedAt > 15 then
+						owner, found, scannedAt = soru, {}, tick()
+						for _, fn in ipairs(getgc()) do
+							if typeof(fn) == "function" and getfenv(fn).script == soru then
+								found[#found + 1] = fn
+							end
+						end
+					end
+					for _, fn in ipairs(found) do
+						for _, uv in ipairs(getupvalues(fn)) do
+							if typeof(uv) == "table" then
+								uv.LastUse = 0
 							end
 						end
 					end
@@ -34393,16 +34743,20 @@ local function ApplyFixLag(name)
 		return
 	end
 	-- (tu code Mulo) tat hieu ung/am thanh sinh ra SAU nay; Level >= 2 cung giam am luong
-	getgenv().__FixLagConn = workspace.DescendantAdded:Connect(function(o)
-		task.defer(function()
-			pcall(function()
-				if o:IsA("ParticleEmitter") or o:IsA("Trail") or o:IsA("Beam") or o:IsA("Fire") or o:IsA("Smoke") or o:IsA("Sparkles") then
-					o.Enabled = false
-				elseif lvl >= 2 and o:IsA("Sound") then
-					o.Volume = 0
-				end
-			end)
+	-- Loc theo ClassName truoc: phan lon instance moi khong lien quan nen khong tao thread/closure cho chung
+	local FX_CLASS = { ParticleEmitter = true, Trail = true, Beam = true, Fire = true, Smoke = true, Sparkles = true }
+	local function muteFx(o, prop, value)
+		pcall(function()
+			o[prop] = value
 		end)
+	end
+	getgenv().__FixLagConn = workspace.DescendantAdded:Connect(function(o)
+		local class = o.ClassName
+		if FX_CLASS[class] then
+			task.defer(muteFx, o, "Enabled", false)
+		elseif lvl >= 2 and class == "Sound" then
+			task.defer(muteFx, o, "Volume", 0)
+		end
 	end)
 	pcall(function()
 		local L = game:GetService("Lighting")
@@ -34498,7 +34852,13 @@ a.CreateToggle({ Title = "Boost Fps", Desc = nil, Default = Settings["Boost Fps"
 		f.FogEnd = 9000000000
 		f.Brightness = 0
 		settings().Rendering.QualityLevel = "Level01"
+		local sliceAt = os.clock()
 		for R, R in pairs(X:GetDescendants()) do
+			-- nhuong frame moi 6ms de bat Boost Fps khong lam dung hinh
+			if os.clock() - sliceAt > 0.006 then
+				task.wait()
+				sliceAt = os.clock()
+			end
 			if R:IsA("Part") or (R:IsA("Union")) or (R:IsA("CornerWedgePart")) or (R:IsA("TrussPart")) then
 				R.Material = "Plastic"
 				R.Reflectance = 0
@@ -34613,6 +34973,7 @@ spawn(function()
 	end)
 end)
 a.CreateButton({ Title = "Copy Config" }, function()
+	FlushSettings()
 	setclipboard(b((HttpService:JSONDecode(readfile(FolderName .. "/" .. SaveFileName)))))
 	A.CreateNoti({ Title = "Ryzen Hub", Desc = "Successfully Copy Config", ShowTime = 5 })
 end)
@@ -34702,26 +35063,23 @@ return fn()
 	end)
 end)
 loadstring(
-	'local MT = getrawmetatable(game)\10local OldNameCall = MT.__namecall\10setreadonly(MT, false)\10MT.__namecall = newcclosure(function(self, ...)\10 local Method = getnamecallmethod()\10 local Args = { ... }\10 if\10 Method == "FireServer"\10 and self.Name == "RemoteEvent"\10 and AimPos\10 and tostring(AimPos.X) ~= "nan"\10 and (\10 Settings["Auto Event Prehistoric Island"]\10 or Settings["Kill players When complete Trial"]\10 or Settings["Auto Quest Dragon Hunter"]\10 or Settings["Auto Quest Dojo Trainer"]\10 or Settings["Farm Mastery"]\10 or Settings["Auto Attack Leviathan"]\10 or Settings["Auto Sea Event"]\10 or Settings["Auto Upgrade Race V2-V3"]\10 or Settings["Auto Trial"]\10 or Settings["Auto Aimbot"]\10 or Settings["Auto Shipwright"]\10 )\10 then\10 if #Args == 1 and typeof(Args[1]) == "Vector3" then\10 Args[1] = AimPos.Position\10 end\10 if #Args == 1 and typeof(Args[1]) == "CFrame" then\10 Args[1] = AimPos\10 end\10 end\10 return OldNameCall(self, unpack(Args))\10end)\10setreadonly(MT, true)\10'
+	'local MT = getrawmetatable(game)\10local OldNameCall = MT.__namecall\10setreadonly(MT, false)\10MT.__namecall = newcclosure(function(self, ...)\10 if\10 getnamecallmethod() == "FireServer"\10 and AimPos\10 and self.Name == "RemoteEvent"\10 and tostring(AimPos.X) ~= "nan"\10 and (\10 Settings["Auto Event Prehistoric Island"]\10 or Settings["Kill players When complete Trial"]\10 or Settings["Auto Quest Dragon Hunter"]\10 or Settings["Auto Quest Dojo Trainer"]\10 or Settings["Farm Mastery"]\10 or Settings["Auto Attack Leviathan"]\10 or Settings["Auto Sea Event"]\10 or Settings["Auto Upgrade Race V2-V3"]\10 or Settings["Auto Trial"]\10 or Settings["Auto Aimbot"]\10 or Settings["Auto Shipwright"]\10 )\10 and select("#", ...) == 1\10 then\10 local kind = typeof((...))\10 if kind == "Vector3" then\10 return OldNameCall(self, AimPos.Position)\10 elseif kind == "CFrame" then\10 return OldNameCall(self, AimPos)\10 end\10 end\10 return OldNameCall(self, ...)\10end)\10setreadonly(MT, true)\10'
 )()
 x = game:GetService("RunService")
 
 -- NOCLIP chay tren Stepped (truoc physics), doc lap voi phan con lai cua script
 if not getgenv().__NOCLIP_STEPPED then
+	local function wantNoclip()
+		return Settings.Noclip or TweenManager.currentTween or ToggleNoclip()
+	end
 	getgenv().__NOCLIP_STEPPED = x.Stepped:Connect(function()
 		local char = t.Character
 		if not char then
 			return
 		end
-		local ok, on = pcall(function()
-			return Settings.Noclip or TweenManager.currentTween or ToggleNoclip()
-		end)
+		local ok, on = pcall(wantNoclip)
 		if ok and on then
-			for _, p in ipairs(char:GetDescendants()) do
-				if p:IsA("BasePart") and p.CanCollide then
-					p.CanCollide = false
-				end
-			end
+			NoclipCharacter(char)
 		end
 	end)
 end
@@ -34787,10 +35145,16 @@ if not getgenv().WMainLoop then
 	getgenv().WMainLoop = true
 	lastHopTick = tick()
 	lastFruitTick = tick()
+	local function applyMoveStats()
+		if Settings["Change WalkSpeed"] then
+			t.Character.Humanoid.WalkSpeed = Settings["Input WalkSpeed"] or 16
+		end
+		if Settings["Change JumpPower"] then
+			t.Character.Humanoid.JumpPower = Settings["Input JumpPower"] or 50
+		end
+	end
 	x.RenderStepped:Connect(function()
-		pcall(function()
-			sethiddenproperty(t, "SimulationRadius", 5000)
-		end)
+		pcall(sethiddenproperty, t, "SimulationRadius", 5000)
 		if tick() - lastHopTick >= 500 then
 			lastHopTick = tick()
 			pcall(function()
@@ -34818,23 +35182,9 @@ if not getgenv().WMainLoop then
 					TweenManager.CancelCurrent()
 				end
 			end
-			if ToggleNoclip() or Settings.Noclip then
-				local T, b, a = next, t.Character:GetDescendants()
-				for s, s in T, b, a do
-					if (s:IsA("MeshPart") or (s:IsA("Part"))) and s.CanCollide then
-						s.CanCollide = false
-					end
-				end
-			end
+			-- noclip do ket noi Stepped (__NOCLIP_STEPPED) lo, khong quet lai o day
 		end)
-		task.spawn(function()
-			if Settings["Change WalkSpeed"] then
-				t.Character.Humanoid.WalkSpeed = Settings["Input WalkSpeed"] or 16
-			end
-			if Settings["Change JumpPower"] then
-				t.Character.Humanoid.JumpPower = Settings["Input JumpPower"] or 50
-			end
-		end)
+		pcall(applyMoveStats)
 		if tick() - lastFruitTick >= 0.5 then
 			lastFruitTick = tick()
 			local T, T = pcall(function()
@@ -34888,7 +35238,7 @@ if not getgenv().WMainLoop then
 				end
 			end)
 			if T then
-				print(T)
+				WLogError(T)
 			end
 		end
 	end)
