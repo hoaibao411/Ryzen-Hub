@@ -3,7 +3,6 @@
 --      AddInput/AddButton/AddParagraph/AddKeybind/AddSliderDropdown ; Library:Notify ; Library:Unload
 local TweenService = game:GetService("TweenService")
 local UIS = game:GetService("UserInputService")
-local RunService = game:GetService("RunService")
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 
@@ -14,6 +13,7 @@ local Library = {
 	BindCount = 0,
 	AutoSave = false,
 	Settings = {},
+	Translate = nil, -- function(text) -> text, ap dung luc dung giao dien (de doi ngon ngu ca voi tab chua mo)
 }
 
 local Theme = {
@@ -80,6 +80,79 @@ local function IsPress(i)
 	return i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch
 end
 
+-- Mot bo ket noi UIS duy nhat cho MOI thao tac keo + gan phim.
+-- Truoc day moi slider tu nghe InputChanged/InputEnded: 100 slider = 200 callback moi lan chuot nhuc nhich.
+local Drags = {}
+local ListeningBind
+local function BeginDrag(input, onMove, onEnd)
+	Drags[#Drags + 1] = { Input = input, Touch = input.UserInputType == Enum.UserInputType.Touch, Move = onMove, End = onEnd }
+end
+Connect(UIS.InputChanged, function(i)
+	if #Drags == 0 then return end
+	local mouse = i.UserInputType == Enum.UserInputType.MouseMovement
+	for _, d in ipairs(Drags) do
+		if (d.Touch and i == d.Input) or (not d.Touch and mouse) then d.Move(i) end
+	end
+end)
+Connect(UIS.InputEnded, function(i)
+	if #Drags == 0 or not IsPress(i) then return end
+	for n = #Drags, 1, -1 do
+		local d = Drags[n]
+		if i == d.Input or (not d.Touch and i.UserInputType == Enum.UserInputType.MouseButton1) then
+			table.remove(Drags, n)
+			d.End(i)
+		end
+	end
+end)
+Connect(UIS.InputBegan, function(i)
+	if not ListeningBind or i.UserInputType ~= Enum.UserInputType.Keyboard or i.KeyCode == Enum.KeyCode.Unknown then return end
+	ListeningBind(i.KeyCode.Name)
+end)
+
+----------------------------------------------------------------------
+-- Dung giao dien theo tab: phan tu tao ngay phan GIA TRI (Value, SetValue, Callback deu chay binh thuong),
+-- con Instance chi tao khi tab duoc mo lan dau.
+----------------------------------------------------------------------
+local BUILD_SLICE = 0.006 -- moi frame danh toi da 6ms de dung, tab lon khong lam dung hinh
+
+local function RunJob(job)
+	local ok, err = pcall(job.Build, job.Owner.Container, job.Order)
+	if not ok then warn("[RyzenMenu] loi dung giao dien: " .. tostring(err)) end
+end
+
+-- owner: tab hoac section. build(container, order) tao Instance.
+local function Mount(owner, build)
+	local tab = owner.Tab
+	local order = (owner.LastOrder or 0) + 1
+	owner.LastOrder = order
+	local job = { Owner = owner, Order = order, Build = build }
+	if tab.Queue then
+		tab.Queue[#tab.Queue + 1] = job
+	else
+		RunJob(job)
+	end
+end
+
+local function BuildTab(tab)
+	if tab.Building or not tab.Queue then return end
+	tab.Building = true
+	task.spawn(function()
+		local queue, n = tab.Queue, 1
+		local sliceAt = os.clock()
+		while n <= #queue do
+			if Library.Unloaded then return end
+			RunJob(queue[n])
+			queue[n] = false
+			n = n + 1
+			if os.clock() - sliceAt > BUILD_SLICE then
+				task.wait()
+				sliceAt = os.clock()
+			end
+		end
+		tab.Queue, tab.Building = nil, false
+	end)
+end
+
 local function GuiParent()
 	local ok, h = pcall(function() return gethui and gethui() end)
 	if ok and h then return h end
@@ -139,86 +212,81 @@ end
 ----------------------------------------------------------------------
 -- Thanh keo dung chung (Slider va SliderDropdown)
 ----------------------------------------------------------------------
-local function SliderBar(parent, min, max, rounding, suffix, onChange)
+local function SliderBar(min, max, rounding, suffix, onChange)
 	local S = { Min = min, Max = max, Value = min }
-	local row = New("Frame", { Parent = parent, Size = UDim2.new(1, 0, 0, 26), BackgroundTransparency = 1 })
-	local box = New("TextBox", {
-		Parent = row, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0),
-		Size = UDim2.fromOffset(58, 22), BackgroundColor3 = Theme.Panel, BorderSizePixel = 0,
-		ClearTextOnFocus = false, Text = "", TextSize = 12, Font = Enum.Font.GothamMedium, TextColor3 = Theme.Text,
-	}, { Corner(6), Stroke(Theme.Line, 1, 0.4) })
-	local rail = New("Frame", {
-		Parent = row, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 0, 0.5, 0),
-		Size = UDim2.new(1, -68, 0, 8), BackgroundColor3 = Theme.Off, BorderSizePixel = 0,
-	}, { Corner(4) })
-	local fill = New("Frame", { Parent = rail, Size = UDim2.new(0, 0, 1, 0), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0 }, { Corner(4) })
-	New("UIGradient", { Parent = fill, Color = ColorSequence.new(Theme.Accent, Theme.Accent2) })
-	local knob = New("Frame", {
-		Parent = rail, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, 0, 0.5, 0),
-		Size = UDim2.fromOffset(16, 16), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, ZIndex = 3,
-	}, { Corner(8), Stroke(Theme.Accent, 2, 0) })
+	local paint -- nil khi chua dung giao dien
 	local function round(n)
 		local m = 10 ^ rounding
 		return math.floor(n * m + 0.5) / m
 	end
-	local editing = false
 	-- fire: false = khong goi onChange, true = goi khi doi gia tri, "force" = luon goi
 	function S.Set(v, fire)
 		v = round(math.clamp(tonumber(v) or min, S.Min, S.Max))
 		local changed = v ~= S.Value
 		S.Value = v
-		local f = (S.Max == S.Min) and 0 or (v - S.Min) / (S.Max - S.Min)
-		fill.Size = UDim2.new(f, 0, 1, 0)
-		knob.Position = UDim2.new(f, 0, 0.5, 0)
-		if not editing then box.Text = tostring(v) .. (suffix or "") end
+		if paint then paint() end
 		if fire and (changed or fire == "force") then onChange(v) end
 	end
-	local dragging, dInput, locked = false, nil, nil
-	local function fromX(x)
-		local w = rail.AbsoluteSize.X
-		if w <= 0 then return end
-		S.Set(S.Min + (S.Max - S.Min) * math.clamp((x - rail.AbsolutePosition.X) / w, 0, 1), true)
+	function S.Mount(parent)
+		local row = New("Frame", { Parent = parent, Size = UDim2.new(1, 0, 0, 26), BackgroundTransparency = 1 })
+		local box = New("TextBox", {
+			Parent = row, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0),
+			Size = UDim2.fromOffset(58, 22), BackgroundColor3 = Theme.Panel, BorderSizePixel = 0,
+			ClearTextOnFocus = false, Text = "", TextSize = 12, Font = Enum.Font.GothamMedium, TextColor3 = Theme.Text,
+		}, { Corner(6), Stroke(Theme.Line, 1, 0.4) })
+		local rail = New("Frame", {
+			Parent = row, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 0, 0.5, 0),
+			Size = UDim2.new(1, -68, 0, 8), BackgroundColor3 = Theme.Off, BorderSizePixel = 0,
+		}, { Corner(4) })
+		local fill = New("Frame", { Parent = rail, Size = UDim2.new(0, 0, 1, 0), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0 }, { Corner(4) })
+		New("UIGradient", { Parent = fill, Color = ColorSequence.new(Theme.Accent, Theme.Accent2) })
+		local knob = New("Frame", {
+			Parent = rail, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, 0, 0.5, 0),
+			Size = UDim2.fromOffset(16, 16), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, ZIndex = 3,
+		}, { Corner(8), Stroke(Theme.Accent, 2, 0) })
+		local editing = false
+		paint = function()
+			local f = (S.Max == S.Min) and 0 or (S.Value - S.Min) / (S.Max - S.Min)
+			fill.Size = UDim2.new(f, 0, 1, 0)
+			knob.Position = UDim2.new(f, 0, 0.5, 0)
+			if not editing then box.Text = tostring(S.Value) .. (suffix or "") end
+		end
+		local dragging, locked = false, nil
+		local function fromX(x)
+			local w = rail.AbsoluteSize.X
+			if w <= 0 then return end
+			S.Set(S.Min + (S.Max - S.Min) * math.clamp((x - rail.AbsolutePosition.X) / w, 0, 1), true)
+		end
+		Connect(row.InputBegan, function(i)
+			if not IsPress(i) or dragging then return end
+			if i.Position.X > rail.AbsolutePosition.X + rail.AbsoluteSize.X + 6 then return end
+			dragging = true
+			locked = LockScroll(row)
+			Tw(knob, 0.12, { Size = UDim2.fromOffset(20, 20) })
+			fromX(i.Position.X)
+			BeginDrag(i, function(m) fromX(m.Position.X) end, function()
+				dragging = false
+				UnlockScroll(locked)
+				Tw(knob, 0.15, { Size = UDim2.fromOffset(16, 16) })
+			end)
+		end)
+		Connect(box.Focused, function()
+			editing = true
+			box.Text = ""
+		end)
+		Connect(box.FocusLost, function()
+			editing = false
+			local n = tonumber(box.Text)
+			if n then S.Set(n, true) end
+			box.Text = tostring(S.Value) .. (suffix or "")
+		end)
+		Connect(box:GetPropertyChangedSignal("Text"), function()
+			if not editing then return end
+			local c = box.Text:gsub("[^%d%.%-]", "")
+			if c ~= box.Text then box.Text = c end
+		end)
+		paint()
 	end
-	Connect(row.InputBegan, function(i)
-		if not IsPress(i) or dragging then return end
-		if i.Position.X > rail.AbsolutePosition.X + rail.AbsoluteSize.X + 6 then return end
-		dragging, dInput = true, i
-		locked = LockScroll(row)
-		Tw(knob, 0.12, { Size = UDim2.fromOffset(20, 20) })
-		fromX(i.Position.X)
-	end)
-	Connect(UIS.InputChanged, function(i)
-		if not dragging then return end
-		if dInput.UserInputType == Enum.UserInputType.Touch then
-			if i ~= dInput then return end
-		elseif i.UserInputType ~= Enum.UserInputType.MouseMovement then
-			return
-		end
-		fromX(i.Position.X)
-	end)
-	Connect(UIS.InputEnded, function(i)
-		if not dragging then return end
-		if i == dInput or (dInput.UserInputType == Enum.UserInputType.MouseButton1 and i.UserInputType == Enum.UserInputType.MouseButton1) then
-			dragging = false
-			UnlockScroll(locked)
-			Tw(knob, 0.15, { Size = UDim2.fromOffset(16, 16) })
-		end
-	end)
-	Connect(box.Focused, function()
-		editing = true
-		box.Text = ""
-	end)
-	Connect(box.FocusLost, function()
-		editing = false
-		local n = tonumber(box.Text)
-		if n then S.Set(n, true) end
-		box.Text = tostring(S.Value) .. (suffix or "")
-	end)
-	Connect(box:GetPropertyChangedSignal("Text"), function()
-		if not editing then return end
-		local c = box.Text:gsub("[^%d%.%-]", "")
-		if c ~= box.Text then box.Text = c end
-	end)
 	return S
 end
 
@@ -228,11 +296,19 @@ end
 local Elements = {}
 Elements.__index = Elements
 
-local function Row(container, title, desc, rightW)
+local function T_(text)
+	local f = Library.Translate
+	if not f or not text or text == "" then return text end
+	local ok, res = pcall(f, text)
+	return ok and res or text
+end
+
+local function Row(container, order, title, desc, rightW)
+	title, desc = T_(title), T_(desc)
 	local el = New("Frame", {
 		Parent = container, Size = UDim2.new(1, 0, 0, 38), AutomaticSize = Enum.AutomaticSize.Y,
 		BackgroundColor3 = Theme.Row, BackgroundTransparency = 0.5, BorderSizePixel = 0,
-		LayoutOrder = #container:GetChildren(),
+		LayoutOrder = order,
 	}, { Corner(8), Stroke(Theme.Line, 1, 0.7) })
 	Connect(el.MouseEnter, function() Tw(el, 0.15, { BackgroundTransparency = 0.35 }) end)
 	Connect(el.MouseLeave, function() Tw(el, 0.2, { BackgroundTransparency = 0.5 }) end)
@@ -263,65 +339,87 @@ local function Pill(parent, w, h, text)
 end
 
 function Elements:AddParagraph(cfg)
-	local _, t, d = Row(self.Container, cfg.Title, cfg.Content or "", 0)
-	d.Visible = true
+	local title, desc = cfg.Title or "", cfg.Content or ""
+	local showDesc = true
+	local t, d
+	Mount(self, function(container, order)
+		local _
+		_, t, d = Row(container, order, title, desc, 0)
+		d.Visible = showDesc
+	end)
 	local P = {}
-	function P:SetTitle(v) t.Text = v end
-	function P:SetDesc(v) d.Text = v d.Visible = v ~= "" end
+	function P:SetTitle(v)
+		title = v
+		if t then t.Text = v end
+	end
+	function P:SetDesc(v)
+		desc, showDesc = v, v ~= ""
+		if d then
+			d.Text = v
+			d.Visible = showDesc
+		end
+	end
 	return P
 end
 
 function Elements:AddButton(cfg)
-	local el = Row(self.Container, cfg.Title, cfg.Description, 100)
-	local b = Pill(el, 88, 26, cfg.ButtonText or "Click")
-	Connect(b.MouseButton1Click, function()
-		Tw(b, 0.08, { BackgroundColor3 = Theme.Accent })
-		task.delay(0.12, function() if b.Parent then Tw(b, 0.25, { BackgroundColor3 = Theme.Panel }) end end)
-		if cfg.Callback then task.spawn(cfg.Callback) end
+	local text = cfg.ButtonText or "Click"
+	local b
+	Mount(self, function(container, order)
+		local el = Row(container, order, cfg.Title, cfg.Description, 100)
+		b = Pill(el, 88, 26, text)
+		Connect(b.MouseButton1Click, function()
+			Tw(b, 0.08, { BackgroundColor3 = Theme.Accent })
+			task.delay(0.12, function() if b.Parent then Tw(b, 0.25, { BackgroundColor3 = Theme.Panel }) end end)
+			if cfg.Callback then task.spawn(cfg.Callback) end
+		end)
 	end)
 	local B = {}
-	function B:SetText(v) b.Text = tostring(v) end
+	function B:SetText(v)
+		text = tostring(v)
+		if b then b.Text = text end
+	end
 	return B
 end
 
 function Elements:AddToggle(idx, cfg)
 	local T = Option("Toggle", cfg)
-	T.Value = false
-	local el = Row(self.Container, cfg.Title, cfg.Description, 56)
-	local track = New("TextButton", {
-		Parent = el, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -12, 0.5, 0), Size = UDim2.fromOffset(42, 22),
-		BackgroundColor3 = Theme.Off, BorderSizePixel = 0, AutoButtonColor = false, Text = "",
-	}, { Corner(11) })
-	local knob = New("Frame", {
-		Parent = track, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 3, 0.5, 0), Size = UDim2.fromOffset(16, 16),
-		BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0,
-	}, { Corner(8) })
-	local function paint(instant)
-		local on = T.Value
-		local col = on and Theme.Accent or Theme.Off
-		local pos = UDim2.new(0, on and 23 or 3, 0.5, 0)
-		if instant then
-			track.BackgroundColor3 = col
-			knob.Position = pos
-		else
-			Tw(track, 0.2, { BackgroundColor3 = col })
-			Tw(knob, 0.25, { Position = pos }, Enum.EasingStyle.Back)
-		end
-	end
+	T.Value = cfg.Default and true or false
+	local paint
 	function T:SetValue(v)
 		v = v and true or false
 		if v == self.Value then return end
 		self.Value = v
-		paint(false)
+		if paint then paint(false) end
 		Fire(self, v)
 	end
-	Connect(track.MouseButton1Down, function() Tw(knob, 0.12, { Size = UDim2.fromOffset(21, 16) }) end)
-	Connect(track.MouseButton1Up, function() Tw(knob, 0.25, { Size = UDim2.fromOffset(16, 16) }, Enum.EasingStyle.Back) end)
-	Connect(track.MouseButton1Click, function() T:SetValue(not T.Value) end)
-	if cfg.Default then
-		T.Value = true
+	Mount(self, function(container, order)
+		local el = Row(container, order, cfg.Title, cfg.Description, 56)
+		local track = New("TextButton", {
+			Parent = el, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -12, 0.5, 0), Size = UDim2.fromOffset(42, 22),
+			BackgroundColor3 = Theme.Off, BorderSizePixel = 0, AutoButtonColor = false, Text = "",
+		}, { Corner(11) })
+		local knob = New("Frame", {
+			Parent = track, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 3, 0.5, 0), Size = UDim2.fromOffset(16, 16),
+			BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0,
+		}, { Corner(8) })
+		paint = function(instant)
+			local on = T.Value
+			local col = on and Theme.Accent or Theme.Off
+			local pos = UDim2.new(0, on and 23 or 3, 0.5, 0)
+			if instant then
+				track.BackgroundColor3 = col
+				knob.Position = pos
+			else
+				Tw(track, 0.2, { BackgroundColor3 = col })
+				Tw(knob, 0.25, { Position = pos }, Enum.EasingStyle.Back)
+			end
+		end
+		Connect(track.MouseButton1Down, function() Tw(knob, 0.12, { Size = UDim2.fromOffset(21, 16) }) end)
+		Connect(track.MouseButton1Up, function() Tw(knob, 0.25, { Size = UDim2.fromOffset(16, 16) }, Enum.EasingStyle.Back) end)
+		Connect(track.MouseButton1Click, function() T:SetValue(not T.Value) end)
 		paint(true)
-	end
+	end)
 	T.Idx = idx
 	Library.Options[idx] = T
 	return T
@@ -329,14 +427,17 @@ end
 
 function Elements:AddSlider(idx, cfg)
 	local S = Option("Slider", cfg)
-	local _, _, _, holder = Row(self.Container, cfg.Title, cfg.Description, 0)
-	local bar = SliderBar(holder, cfg.Min or 0, cfg.Max or 100, cfg.Rounding or 0, cfg.Suffix, function(v)
+	local bar = SliderBar(cfg.Min or 0, cfg.Max or 100, cfg.Rounding or 0, cfg.Suffix, function(v)
 		S.Value = v
 		Fire(S, v)
 	end)
 	bar.Set(cfg.Default or cfg.Min or 0, false)
 	S.Value = bar.Value
 	S.Min, S.Max = bar.Min, bar.Max
+	Mount(self, function(container, order)
+		local _, _, _, holder = Row(container, order, cfg.Title, cfg.Description, 0)
+		bar.Mount(holder)
+	end)
 	function S:SetValue(v, force)
 		bar.Set(v, force and "force" or true)
 	end
@@ -348,26 +449,37 @@ end
 function Elements:AddInput(idx, cfg)
 	local I = Option("Input", cfg)
 	I.Value = cfg.Default or ""
-	local el = Row(self.Container, cfg.Title, cfg.Description, 170)
-	local tb = New("TextBox", {
-		Parent = el, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0), Size = UDim2.fromOffset(156, 26),
-		BackgroundColor3 = Theme.Panel, BorderSizePixel = 0, ClearTextOnFocus = false, Text = I.Value,
-		PlaceholderText = cfg.Placeholder or "", PlaceholderColor3 = Theme.Sub, TextColor3 = Theme.Text, TextSize = 12,
-		Font = Enum.Font.Gotham, ClipsDescendants = true,
-	}, { Corner(7), Stroke(Theme.Accent, 1, 0.55), New("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) }) })
-	Connect(tb:GetPropertyChangedSignal("Text"), function()
-		if cfg.Numeric then
-			local c = tb.Text:gsub("[^%d%.%-]", "")
+	local tb
+	local function clean(v)
+		return cfg.Numeric and (v:gsub("[^%d%.%-]", "")) or v
+	end
+	Mount(self, function(container, order)
+		local el = Row(container, order, cfg.Title, cfg.Description, 170)
+		tb = New("TextBox", {
+			Parent = el, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0), Size = UDim2.fromOffset(156, 26),
+			BackgroundColor3 = Theme.Panel, BorderSizePixel = 0, ClearTextOnFocus = false, Text = I.Value,
+			PlaceholderText = cfg.Placeholder or "", PlaceholderColor3 = Theme.Sub, TextColor3 = Theme.Text, TextSize = 12,
+			Font = Enum.Font.Gotham, ClipsDescendants = true,
+		}, { Corner(7), Stroke(Theme.Accent, 1, 0.55), New("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) }) })
+		Connect(tb:GetPropertyChangedSignal("Text"), function()
+			local c = clean(tb.Text)
 			if c ~= tb.Text then tb.Text = c return end
-		end
-		I.Value = tb.Text
-		if not cfg.Finished then Fire(I, I.Value) end
+			I.Value = tb.Text
+			if not cfg.Finished then Fire(I, I.Value) end
+		end)
+		Connect(tb.FocusLost, function()
+			I.Value = tb.Text
+			if cfg.Finished then Fire(I, I.Value) end
+		end)
 	end)
-	Connect(tb.FocusLost, function()
-		I.Value = tb.Text
-		if cfg.Finished then Fire(I, I.Value) end
-	end)
-	function I:SetValue(v) tb.Text = tostring(v) end
+	function I:SetValue(v)
+		v = tostring(v)
+		if tb then tb.Text = v return end
+		v = clean(v)
+		if v == I.Value then return end
+		I.Value = v
+		if not cfg.Finished then Fire(I, v) end
+	end
 	I.Idx = idx
 	Library.Options[idx] = I
 	return I
@@ -384,32 +496,42 @@ function Elements:AddKeybind(idx, cfg)
 		return nil
 	end
 	K.Value = valid(cfg.Default) or "LeftControl"
-	local el = Row(self.Container, cfg.Title, cfg.Description, 110)
-	local b = Pill(el, 98, 26, KeyShow[K.Value] or K.Value)
+	local b
+	local function show()
+		if b then b.Text = KeyShow[K.Value] or K.Value end
+	end
 	local listening = false
+	local onKey
 	local function stop()
 		if not listening then return end
 		listening = false
+		if ListeningBind == onKey then ListeningBind = nil end
 		task.defer(function() Library.BindCount = math.max(Library.BindCount - 1, 0) end)
-		b.Text = KeyShow[K.Value] or K.Value
+		show()
 	end
 	function K:SetValue(v)
 		local n = valid(v)
 		if not n then return end
 		self.Value = n
 		stop()
-		b.Text = KeyShow[n] or n
+		show()
 		Fire(self, n)
 	end
-	Connect(b.MouseButton1Click, function()
-		if listening then stop() return end
-		listening = true
-		Library.BindCount = Library.BindCount + 1
-		b.Text = "..."
-	end)
-	Connect(UIS.InputBegan, function(i)
-		if not listening or i.UserInputType ~= Enum.UserInputType.Keyboard or i.KeyCode == Enum.KeyCode.Unknown then return end
-		K:SetValue(i.KeyCode.Name)
+	onKey = function(name)
+		if name then K:SetValue(name) else stop() end
+	end
+	Mount(self, function(container, order)
+		local el = Row(container, order, cfg.Title, cfg.Description, 110)
+		b = Pill(el, 98, 26, "")
+		show()
+		Connect(b.MouseButton1Click, function()
+			if listening then stop() return end
+			if ListeningBind then ListeningBind(nil) end -- chi mot nut duoc cho phim tai mot thoi diem
+			listening = true
+			ListeningBind = onKey
+			Library.BindCount = Library.BindCount + 1
+			b.Text = "..."
+		end)
 	end)
 	Fire(K, K.Value)
 	K.Idx = idx
@@ -422,33 +544,21 @@ function Elements:AddSliderDropdown(idx, cfg)
 	K.Value = {}
 	K.Opened = false
 	local items = cfg.Items or {}
-	local el, _, descLbl, holder = Row(self.Container, cfg.Title, cfg.Description, 40)
-	local head = Pill(el, 28, 26, "v")
-	head.AnchorPoint = Vector2.new(1, 0)
-	head.Position = UDim2.new(1, -10, 0, 6)
-	local body = New("Frame", {
-		Parent = holder, LayoutOrder = 3, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
-		BackgroundTransparency = 1, Visible = false,
-	}, { New("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }) })
-	local byName = {}
-	local base = cfg.Description or ""
+	local byName, bars = {}, {}
+	local descLbl, body, head
 	local function summary()
-		if cfg.Summary == false then return end
+		if cfg.Summary == false or not descLbl then return end
 		local p = {}
 		for _, it in ipairs(items) do
 			p[#p + 1] = it.Name .. " " .. tostring(K.Value[it.Name]) .. (it.Suffix or "")
 		end
-		local s = table.concat(p, "  |  ")
-		descLbl.Text = (base ~= "" and (base .. "\n") or "") .. s
+		local base = T_(cfg.Description or "")
+		descLbl.Text = (base ~= "" and (base .. "\n") or "") .. table.concat(p, "  |  ")
 		descLbl.Visible = true
 	end
 	for n, it in ipairs(items) do
 		local name = it.Name or ("Item " .. n)
-		local wrap = New("Frame", { Parent = body, LayoutOrder = n, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1 },
-			{ New("UIListLayout", { Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder }) })
-		Label(wrap, name, 12, Theme.Sub, false, { LayoutOrder = 1 })
-		local hb = New("Frame", { Parent = wrap, LayoutOrder = 2, Size = UDim2.new(1, 0, 0, 26), BackgroundTransparency = 1 })
-		local bar = SliderBar(hb, it.Min or 0, it.Max or 100, it.Rounding or 0, it.Suffix, function(v)
+		local bar = SliderBar(it.Min or 0, it.Max or 100, it.Rounding or 0, it.Suffix, function(v)
 			K.Value[name] = v
 			summary()
 			Fire(K, K.Value, name, v)
@@ -456,8 +566,8 @@ function Elements:AddSliderDropdown(idx, cfg)
 		bar.Set(it.Default or it.Min or 0, false)
 		K.Value[name] = bar.Value
 		byName[name] = bar
+		bars[n] = { Name = name, Bar = bar }
 	end
-	summary()
 	function K:SetItem(name, v)
 		local b = byName[name]
 		if b then b.Set(v, true) end
@@ -468,12 +578,38 @@ function Elements:AddSliderDropdown(idx, cfg)
 			for n, v in pairs(t) do self:SetItem(n, v) end
 		end
 	end
+	local mounted = false
 	local function open(v)
 		K.Opened = v
+		if not body then return end
+		-- cac slider con chi dung khi bung ra lan dau
+		if v and not mounted then
+			mounted = true
+			for n, e in ipairs(bars) do
+				local wrap = New("Frame", { Parent = body, LayoutOrder = n, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1 },
+					{ New("UIListLayout", { Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder }) })
+				Label(wrap, e.Name, 12, Theme.Sub, false, { LayoutOrder = 1 })
+				local hb = New("Frame", { Parent = wrap, LayoutOrder = 2, Size = UDim2.new(1, 0, 0, 26), BackgroundTransparency = 1 })
+				e.Bar.Mount(hb)
+			end
+		end
 		body.Visible = v
 		head.Text = v and "^" or "v"
 	end
-	Connect(head.MouseButton1Click, function() open(not K.Opened) end)
+	Mount(self, function(container, order)
+		local el, _, lbl, holder = Row(container, order, cfg.Title, cfg.Description, 40)
+		descLbl = lbl
+		head = Pill(el, 28, 26, "v")
+		head.AnchorPoint = Vector2.new(1, 0)
+		head.Position = UDim2.new(1, -10, 0, 6)
+		body = New("Frame", {
+			Parent = holder, LayoutOrder = 3, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+			BackgroundTransparency = 1, Visible = false,
+		}, { New("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }) })
+		summary()
+		Connect(head.MouseButton1Click, function() open(not K.Opened) end)
+		if K.Opened then open(true) end
+	end)
 	function K:Open() open(true) end
 	function K:Close() open(false) end
 	function K:Toggle() open(not K.Opened) end
@@ -490,10 +626,9 @@ function Elements:AddDropdown(idx, cfg)
 	D.Value = D.Multi and {} or nil
 	D.ClickOrder = (D.Multi and cfg.ClickOrder) and true or false
 	D.Order = {}
-	local el, _, descLbl = Row(self.Container, cfg.Title, cfg.Description, 150)
-	local base = cfg.Description or ""
-	local box = Pill(el, 134, 26, "--")
+	local el, descLbl, box
 	local function show()
+		if not box then return end
 		local txt = "--"
 		if D.Multi then
 			local out = {}
@@ -503,6 +638,7 @@ function Elements:AddDropdown(idx, cfg)
 				local chain = {}
 				for _, v in ipairs(D.Order) do if D.Value[v] then chain[#chain + 1] = tostring(v) end end
 				local line = table.concat(chain, " -> ")
+				local base = T_(cfg.Description or "")
 				local full = base
 				if line ~= "" then full = (base ~= "" and (base .. "\n") or "") .. line end
 				descLbl.Text = full
@@ -608,15 +744,16 @@ function Elements:AddDropdown(idx, cfg)
 			end
 		end
 		refresh()
-		conns[#conns + 1] = RunService.RenderStepped:Connect(function()
-			local main = el:FindFirstAncestor("Window")
-			if main and (not main.Parent or not main.Visible) then close() end
-		end)
+		local main = el:FindFirstAncestor("Window")
+		if main then
+			conns[#conns + 1] = main:GetPropertyChangedSignal("Visible"):Connect(function()
+				if not main.Visible then close() end
+			end)
+			conns[#conns + 1] = main.AncestryChanged:Connect(function()
+				if not main.Parent then close() end
+			end)
+		end
 	end
-	Connect(box.MouseButton1Click, function()
-		if D.Opened then close() else open() end
-	end)
-
 	local def = cfg.Default
 	if D.Multi then
 		local dict = {}
@@ -631,25 +768,36 @@ function Elements:AddDropdown(idx, cfg)
 		if type(def) == "number" then def = D.Values[def] end
 		D.Value = def
 	end
-	show()
+	Mount(self, function(container, order)
+		local _
+		el, _, descLbl = Row(container, order, cfg.Title, cfg.Description, 150)
+		box = Pill(el, 134, 26, "--")
+		show()
+		Connect(box.MouseButton1Click, function()
+			if D.Opened then close() else open() end
+		end)
+	end)
 	D.Idx = idx
 	Library.Options[idx] = D
 	return D
 end
 
 function Elements:AddSection(title)
-	local holder = New("Frame", {
-		Parent = self.Container, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1,
-		LayoutOrder = #self.Container:GetChildren(),
-	}, {
-		New("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }),
-		New("UIPadding", { PaddingTop = UDim.new(0, 4) }),
-	})
-	Label(holder, title or "Section", 13, Theme.Accent, true, { LayoutOrder = 0 })
-	local content = New("Frame", {
-		Parent = holder, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = 1,
-	}, { New("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }) })
-	return setmetatable({ Container = content }, Elements)
+	local section = { Tab = self.Tab }
+	Mount(self, function(container, order)
+		local holder = New("Frame", {
+			Parent = container, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1,
+			LayoutOrder = order,
+		}, {
+			New("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }),
+			New("UIPadding", { PaddingTop = UDim.new(0, 4) }),
+		})
+		Label(holder, T_(title or "Section"), 13, Theme.Accent, true, { LayoutOrder = 0 })
+		section.Container = New("Frame", {
+			Parent = holder, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = 1,
+		}, { New("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }) })
+	end)
+	return setmetatable(section, Elements)
 end
 
 ----------------------------------------------------------------------
@@ -742,18 +890,13 @@ function Library:CreateWindow(cfg)
 	local minBtn = TitleButton(-46, "-")
 
 	-- keo cua so
-	local dragging, dStart, dPos = false, nil, nil
 	Connect(TitleBar.InputBegan, function(i)
-		if IsPress(i) then dragging, dStart, dPos = true, i.Position, Main.Position end
-	end)
-	Connect(UIS.InputChanged, function(i)
-		if dragging and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
-			local d = i.Position - dStart
+		if not IsPress(i) then return end
+		local dStart, dPos = i.Position, Main.Position
+		BeginDrag(i, function(m)
+			local d = m.Position - dStart
 			Main.Position = UDim2.new(dPos.X.Scale, dPos.X.Offset + d.X, dPos.Y.Scale, dPos.Y.Offset + d.Y)
-		end
-	end)
-	Connect(UIS.InputEnded, function(i)
-		if IsPress(i) then dragging = false end
+		end, function() end)
 	end)
 
 	-- thanh tab
@@ -774,9 +917,11 @@ function Library:CreateWindow(cfg)
 	function Window:SelectTab(i)
 		local target = self.Tabs[i]
 		if not target then return end
+		local prev = self.Selected
 		self.Selected = i
-		for idx, t in pairs(self.Tabs) do
-			local sel = idx == i
+		if not self.Minimized then BuildTab(target) end
+		-- chi dung vao tab vua roi va tab moi; cac tab khac von da o trang thai tat
+		local function apply(t, sel)
 			Tw(t.Button, 0.2, { BackgroundTransparency = sel and 0.55 or 1 })
 			Tw(t.Label, 0.15, { TextColor3 = sel and Theme.Text or Theme.Sub })
 			t.Page.Visible = sel
@@ -788,6 +933,8 @@ function Library:CreateWindow(cfg)
 				t.Bar.Visible = false
 			end
 		end
+		if prev and prev ~= i and self.Tabs[prev] then apply(self.Tabs[prev], false) end
+		apply(target, true)
 		Heading.Text = target.Title
 		target.Page.Position = UDim2.fromOffset(0, 12)
 		Tw(target.Page, 0.25, { Position = UDim2.fromOffset(0, 0) })
@@ -826,6 +973,8 @@ function Library:CreateWindow(cfg)
 			New("UIPadding", { PaddingRight = UDim.new(0, 8), PaddingBottom = UDim.new(0, 6) }),
 		})
 		tab.Container = tab.Page
+		tab.Tab = tab
+		tab.Queue = {}
 		self.Tabs[index] = tab
 		if index == 1 then self:SelectTab(1) end
 		return setmetatable(tab, { __index = Elements })
@@ -856,6 +1005,8 @@ function Library:CreateWindow(cfg)
 	function Window:SetVisible(v)
 		self.Minimized = not v
 		if v then
+			local current = self.Tabs[self.Selected]
+			if current then BuildTab(current) end
 			Main.GroupTransparency = 1
 			winScale.Scale = startScale * 0.82
 			Main.Visible = true
@@ -882,28 +1033,19 @@ function Library:CreateWindow(cfg)
 		if i.KeyCode == k or i.KeyCode.Name == k then Window:Minimize() end
 	end)
 
-	do
-		local pressing, moved, sPos, sIn = false, false, nil, nil
-		Connect(toggle.InputBegan, function(i)
-			if IsPress(i) then pressing, moved, sPos, sIn = true, false, toggle.Position, i.Position end
-		end)
-		Connect(UIS.InputChanged, function(i)
-			if not pressing then return end
-			if i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch then
-				local d = i.Position - sIn
-				if moved or d.Magnitude > 6 then
-					moved = true
-					toggle.Position = UDim2.new(sPos.X.Scale, sPos.X.Offset + d.X, sPos.Y.Scale, sPos.Y.Offset + d.Y)
-				end
+	Connect(toggle.InputBegan, function(i)
+		if not IsPress(i) then return end
+		local moved, sPos, sIn = false, toggle.Position, i.Position
+		BeginDrag(i, function(m)
+			local d = m.Position - sIn
+			if moved or d.Magnitude > 6 then
+				moved = true
+				toggle.Position = UDim2.new(sPos.X.Scale, sPos.X.Offset + d.X, sPos.Y.Scale, sPos.Y.Offset + d.Y)
 			end
+		end, function()
+			if not moved then Window:Minimize() end
 		end)
-		Connect(UIS.InputEnded, function(i)
-			if pressing and IsPress(i) then
-				pressing = false
-				if not moved then Window:Minimize() end
-			end
-		end)
-	end
+	end)
 
 	Main.GroupTransparency = 1
 	Tw(Main, 0.4, { GroupTransparency = 0 })
@@ -917,7 +1059,11 @@ function Library:Unload()
 	if self.Unloaded then return end
 	self.Unloaded = true
 	for _, c in ipairs(Connections) do pcall(function() c:Disconnect() end) end
+	table.clear(Connections)
+	table.clear(Drags)
+	ListeningBind = nil
 	if Gui then Destroy(Gui) end
+	Gui, NotifyHolder = nil, nil
 	for i = #self, 1, -1 do self[i] = nil end
 end
 
