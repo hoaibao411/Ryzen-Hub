@@ -3404,17 +3404,6 @@ return Library
 			function sec.CreateToggle(s, cb)
 				local title = tostring(s.Title or s.Text or "")
 				local default = (s.Default == true)
-				-- Che do "chi co menu": moi chuc nang bat dau o trang thai TAT (tru vai tuy chon giao dien trong WIN_CLEAN_KEEP)
-				local forceOff = false
-				if getgenv().W_CLEAN ~= false and not (getgenv().WIN_CLEAN_KEEP or {})[title] then
-					if default then
-						forceOff = true
-					end
-					default = false
-					pcall(function()
-						Settings[title] = false
-					end)
-				end
 				local opt = reg(title, "toggle", { value = default })
 				local ready = false
 				local ret = box:AddToggle(nextIdx(title), {
@@ -3436,8 +3425,6 @@ return Library
 				opt.FunctionCreate = obj
 				if default then
 					fire(cb, true)
-				elseif forceOff then
-					fire(cb, false)
 				end
 				return obj
 			end
@@ -4132,15 +4119,6 @@ return Library
 	end
 end
 
--- Che do "chi co menu" (mac dinh bat, dat getgenv().W_CLEAN = false de tat): xoa trang thai bat cua lan chay truoc
-getgenv().WIN_CLEAN_KEEP = { ["Show Ryzen Status UI"] = true, ["Near Speed"] = true, ["Bring All Mobs"] = true }
-if getgenv().W_CLEAN ~= false then
-	for k, v in pairs(Settings) do
-		if v == true and not getgenv().WIN_CLEAN_KEEP[k] then
-			Settings[k] = false
-		end
-	end
-end
 pcall(A.SetLanguage, Settings["Language"] or "vi")
 Main = guardUI(A.CreateMain({ Title = "Ryzen Hub", Desc = " - Blox Fruits" }), "Main")
 -- Thu tu tab theo Topi Hub Premium (tab Topi khong co: Hop Farm, Fishing, Teleport Island -> de cuoi)
@@ -16603,7 +16581,7 @@ function toTarget(P, e)
 	Y, e = Settings["Speed Tween "] or 450, P * Z
 	-- Gan thi bay nhanh hon: trong "Near Distance" stud dung "Speed Tween Near" (mac dinh 350), xa thi dung "Speed Tween " (300)
 	if Settings["Near Speed"] ~= false and (e.Position - H.Position).Magnitude <= (tonumber(Settings["Near Distance"]) or 200) then
-		Y = tonumber(Settings["Speed Tween Near"]) or 450
+		Y = tonumber(Settings["Speed Tween Near"]) or 350
 	end
 	if (e.Position - H.Position).Magnitude < 3 and not ReadyToDodge and not G then
 		TweenManager.CancelTweenOnly()
