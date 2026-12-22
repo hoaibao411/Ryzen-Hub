@@ -321,6 +321,67 @@ pcall(function()
 		end
 	end
 end)
+SettingsDirty, SettingsTimer = false, false
+function FlushSettings(force)
+	if not (force or SettingsDirty) then
+		return
+	end
+	if not isfolder(FolderName) then
+		makefolder(FolderName)
+	end
+	writefile(FolderName .. "/" .. SaveFileName, HttpService:JSONEncode(Settings))
+	SettingsDirty = false
+end
+-- Ghi not phan con cho truoc khi doi server
+game.Players.LocalPlayer.OnTeleport:Connect(function()
+	pcall(FlushSettings)
+end)
+-- In loi cua vong lap: cung 1 noi dung toi da 1 lan / 5 giay (tranh spam console moi khung hinh)
+do
+	local seen, count = {}, 0
+	function LogLoopError(e)
+		local key, now = tostring(e), tick()
+		if seen[key] and now - seen[key] < 5 then
+			return
+		end
+		if not seen[key] then
+			count = count + 1
+			if count > 200 then
+				seen, count = {}, 1
+			end
+		end
+		seen[key] = now
+		print(e)
+	end
+end
+-- Danh sach BasePart cua nhan vat, cap nhat bang su kien thay vi GetDescendants() moi khung hinh
+do
+	local cur, parts, c1, c2
+	function CharParts(char)
+		if char ~= cur then
+			if c1 then
+				c1:Disconnect()
+				c2:Disconnect()
+			end
+			local set = {}
+			cur, parts = char, set
+			c1 = char.DescendantAdded:Connect(function(d)
+				if d:IsA("BasePart") then
+					set[d] = true
+				end
+			end)
+			c2 = char.DescendantRemoving:Connect(function(d)
+				set[d] = nil
+			end)
+			for _, d in ipairs(char:GetDescendants()) do
+				if d:IsA("BasePart") then
+					set[d] = true
+				end
+			end
+		end
+		return parts
+	end
+end
 function SaveSettings(b, t, A)
 	if A ~= nil then
 		Settings[b] = Settings[b] or {}
@@ -328,10 +389,22 @@ function SaveSettings(b, t, A)
 	elseif b ~= nil then
 		Settings[b] = t
 	end
-	if not isfolder(FolderName) then
-		makefolder(FolderName)
+	if b == nil then
+		FlushSettings(true)
+		return
 	end
-	writefile(FolderName .. "/" .. SaveFileName, HttpService:JSONEncode(Settings))
+	-- Gom moi thay doi trong 1 giay thanh 1 lan ghi (truoc day: moi lan goi la 1 lan JSONEncode + writefile)
+	SettingsDirty = true
+	if not SettingsTimer then
+		SettingsTimer = true
+		task.delay(1, function()
+			SettingsTimer = false
+			local ok, err = pcall(FlushSettings)
+			if not ok then
+				warn("[win] luu cau hinh loi: " .. tostring(err))
+			end
+		end)
+	end
 end
 if getgenv().Config then
 	Settings = getgenv().Config
@@ -2339,6 +2412,15 @@ end
 ----------------------------------------------------------------------
 -- Thanh keo dung chung (Slider va SliderDropdown)
 ----------------------------------------------------------------------
+-- Chi 1 thanh keo hoat dong tai 1 thoi diem -> 1 cap su kien chuot dung chung thay vi 2 ket noi / slider
+local ActiveDrag
+Connect(UIS.InputChanged, function(i)
+	if ActiveDrag then ActiveDrag.Move(i) end
+end)
+Connect(UIS.InputEnded, function(i)
+	if ActiveDrag then ActiveDrag.Stop(i) end
+end)
+
 local function SliderBar(parent, min, max, rounding, suffix, onChange)
 	local S = { Min = min, Max = max, Value = min }
 	local row = New("Frame", { Parent = parent, Size = UDim2.new(1, 0, 0, 26), BackgroundTransparency = 1 })
@@ -2373,37 +2455,36 @@ local function SliderBar(parent, min, max, rounding, suffix, onChange)
 		if not editing then box.Text = tostring(v) .. (suffix or "") end
 		if fire and (changed or fire == "force") then onChange(v) end
 	end
-	local dragging, dInput, locked = false, nil, nil
+	local dInput, locked
+	local Drag = {}
 	local function fromX(x)
 		local w = rail.AbsoluteSize.X
 		if w <= 0 then return end
 		S.Set(S.Min + (S.Max - S.Min) * math.clamp((x - rail.AbsolutePosition.X) / w, 0, 1), true)
 	end
 	Connect(row.InputBegan, function(i)
-		if not IsPress(i) or dragging then return end
+		if not IsPress(i) or ActiveDrag then return end
 		if i.Position.X > rail.AbsolutePosition.X + rail.AbsoluteSize.X + 6 then return end
-		dragging, dInput = true, i
+		ActiveDrag, dInput = Drag, i
 		locked = LockScroll(row)
 		Tw(knob, 0.12, { Size = UDim2.fromOffset(20, 20) })
 		fromX(i.Position.X)
 	end)
-	Connect(UIS.InputChanged, function(i)
-		if not dragging then return end
+	function Drag.Move(i)
 		if dInput.UserInputType == Enum.UserInputType.Touch then
 			if i ~= dInput then return end
 		elseif i.UserInputType ~= Enum.UserInputType.MouseMovement then
 			return
 		end
 		fromX(i.Position.X)
-	end)
-	Connect(UIS.InputEnded, function(i)
-		if not dragging then return end
+	end
+	function Drag.Stop(i)
 		if i == dInput or (dInput.UserInputType == Enum.UserInputType.MouseButton1 and i.UserInputType == Enum.UserInputType.MouseButton1) then
-			dragging = false
+			ActiveDrag = nil
 			UnlockScroll(locked)
 			Tw(knob, 0.15, { Size = UDim2.fromOffset(16, 16) })
 		end
-	end)
+	end
 	Connect(box.Focused, function()
 		editing = true
 		box.Text = ""
@@ -2808,8 +2889,8 @@ function Elements:AddDropdown(idx, cfg)
 			end
 		end
 		refresh()
+		local main = el:FindFirstAncestor("Window")
 		conns[#conns + 1] = RunService.RenderStepped:Connect(function()
-			local main = el:FindFirstAncestor("Window")
 			if main and (not main.Parent or not main.Visible) then close() end
 		end)
 	end
@@ -3404,6 +3485,17 @@ return Library
 			function sec.CreateToggle(s, cb)
 				local title = tostring(s.Title or s.Text or "")
 				local default = (s.Default == true)
+				-- Che do "chi co menu": moi chuc nang bat dau o trang thai TAT (tru vai tuy chon giao dien trong WIN_CLEAN_KEEP)
+				local forceOff = false
+				if getgenv().W_CLEAN ~= false and not (getgenv().WIN_CLEAN_KEEP or {})[title] then
+					if default then
+						forceOff = true
+					end
+					default = false
+					pcall(function()
+						Settings[title] = false
+					end)
+				end
 				local opt = reg(title, "toggle", { value = default })
 				local ready = false
 				local ret = box:AddToggle(nextIdx(title), {
@@ -3425,6 +3517,8 @@ return Library
 				opt.FunctionCreate = obj
 				if default then
 					fire(cb, true)
+				elseif forceOff then
+					fire(cb, false)
 				end
 				return obj
 			end
@@ -4119,6 +4213,15 @@ return Library
 	end
 end
 
+-- Che do "chi co menu" (mac dinh bat, dat getgenv().W_CLEAN = false de tat): xoa trang thai bat cua lan chay truoc
+getgenv().WIN_CLEAN_KEEP = { ["Show Ryzen Status UI"] = true, ["Near Speed"] = true, ["Bring All Mobs"] = true }
+if getgenv().W_CLEAN ~= false then
+	for k, v in pairs(Settings) do
+		if v == true and not getgenv().WIN_CLEAN_KEEP[k] then
+			Settings[k] = false
+		end
+	end
+end
 pcall(A.SetLanguage, Settings["Language"] or "vi")
 Main = guardUI(A.CreateMain({ Title = "Ryzen Hub", Desc = " - Blox Fruits" }), "Main")
 -- Thu tu tab theo Topi Hub Premium (tab Topi khong co: Hop Farm, Fishing, Teleport Island -> de cuoi)
@@ -4407,7 +4510,7 @@ SectionShopFighting.CreateToggle({ Title = "Black Leg", Desc = nil, Default = fa
 					getgenv().BackupTween(R.HumanoidRootPart.CFrame * CFrame.new(0, 4, 4))
 				end)
 				if K then
-					print(K)
+					LogLoopError(K)
 				end
 			end
 		end)
@@ -4427,7 +4530,7 @@ SectionShopFighting.CreateToggle({ Title = "Fishman Karate", Desc = nil, Default
 					getgenv().BackupTween(R.HumanoidRootPart.CFrame * CFrame.new(0, 4, 4))
 				end)
 				if K then
-					print(K)
+					LogLoopError(K)
 				end
 			end
 		end)
@@ -6507,7 +6610,7 @@ spawn(function()
 			StatusMoon.SetText("Moon Phase: " .. CheckMoon() .. " | " .. function8())
 		end)
 		if R then
-			print(R)
+			LogLoopError(R)
 		end
 	end
 end)
@@ -16643,7 +16746,7 @@ spawn(function()
 			end
 		end)
 		if G then
-			print(G)
+			LogLoopError(G)
 		end
 	end
 end)
@@ -17796,7 +17899,7 @@ SettingFarmMainSection.CreateToggle(
 						end
 					end)
 					if _ then
-						print(_)
+						LogLoopError(_)
 					end
 				end
 			end)
@@ -19348,7 +19451,7 @@ spawn(function()
 			end
 		end)
 		if f then
-			print(f)
+			LogLoopError(f)
 		end
 	end
 end)
@@ -20705,7 +20808,7 @@ task.spawn(function()
 			end
 		end)
 		if V then
-			print(V)
+			LogLoopError(V)
 		end
 	end
 end)
@@ -20739,7 +20842,7 @@ EventEasterSection.CreateToggle(
 						end
 					end)
 					if y then
-						print(y)
+						LogLoopError(y)
 					end
 				end
 			end)
@@ -21121,7 +21224,7 @@ FishingSection.CreateToggle(
 						end
 					end)
 					if P then
-						print(P)
+						LogLoopError(P)
 					end
 				end
 			end)
@@ -21140,7 +21243,7 @@ FishingSection.CreateToggle(
 						X.InvokeServer("FishingNPC", "SellFish")
 					end)
 					if V then
-						print(V)
+						LogLoopError(V)
 					end
 				end
 			end)
@@ -21163,7 +21266,7 @@ FishingSection.CreateToggle(
 						end
 					end)
 					if V then
-						print(V)
+						LogLoopError(V)
 					end
 				end
 			end)
@@ -21238,7 +21341,7 @@ FishingSection.CreateToggle(
 						task.wait(2)
 					end)
 					if V then
-						print(V)
+						LogLoopError(V)
 					end
 				end
 			end)
@@ -21293,7 +21396,7 @@ AttackAllMobSection.CreateToggle(
 					end
 				end)
 				if _ then
-					print(_)
+					LogLoopError(_)
 				end
 			end
 		end)
@@ -21652,7 +21755,7 @@ QuestDragonSection.CreateToggle(
 						AutoQuestDojo()
 					end)
 					if P then
-						print(P)
+						LogLoopError(P)
 					end
 				end
 			end)
@@ -21910,7 +22013,7 @@ QuestDragonSection.CreateToggle(
 						AutoDragonHunter()
 					end)
 					if P then
-						print(P)
+						LogLoopError(P)
 					end
 				end
 			end)
@@ -22131,7 +22234,7 @@ FarmChestSection.CreateToggle(
 						AutoChest()
 					end)
 					if P then
-						print(P)
+						LogLoopError(P)
 					end
 				end
 			end)
@@ -22519,7 +22622,7 @@ AutoKillMobSection.CreateToggle({ Title = "Kill Mob", Desc = nil, Default = Sett
 					FarmSelectMob()
 				end)
 				if P then
-					print(P)
+					LogLoopError(P)
 				end
 			end
 		end)
@@ -22818,12 +22921,12 @@ DevilFruitSection.CreateToggle(
 ESPSection.CreateToggle({ Title = "ESP Fruit", Desc = nil, Default = Settings["ESP Fruit"] or false }, function(b)
 	if b then
 		spawn(function()
-			while Settings["ESP Fruit"] and (wait()) do
+			while Settings["ESP Fruit"] and (task.wait(0.1)) do
 				local s, s = pcall(function()
 					EspFruit()
 				end)
 				if s then
-					print(s)
+					LogLoopError(s)
 				end
 			end
 		end)
@@ -23122,7 +23225,7 @@ RaidsSection.CreateToggle({ Title = "Auto Raid", Desc = nil, Default = Settings[
 					end
 				end)
 				if E then
-					print(E)
+					LogLoopError(E)
 				end
 			end
 		end)
@@ -23357,7 +23460,7 @@ MultiRaidsSection.CreateToggle(
 						Multiraid(Settings["Select Raid"])
 					end)
 					if E then
-						print(E)
+						LogLoopError(E)
 					end
 				end
 			end)
@@ -23559,7 +23662,7 @@ DungeonJoinSection.CreateToggle(
 					end
 				end)
 				if E then
-					print(E)
+					LogLoopError(E)
 				end
 			end
 		end)
@@ -25621,7 +25724,7 @@ LeviathanEventSection.CreateToggle(
 						AutoFindLeviathan()
 					end)
 					if g then
-						print(g)
+						LogLoopError(g)
 					end
 				end
 			end)
@@ -25652,7 +25755,7 @@ LeviathanEventSection.CreateToggle(
 						end
 					end)
 					if g then
-						print(g)
+						LogLoopError(g)
 					end
 				end
 			end)
@@ -25670,7 +25773,7 @@ LeviathanEventSection.CreateToggle(
 						DestroyIDK()
 					end)
 					if g then
-						print(g)
+						LogLoopError(g)
 					end
 				end
 			end)
@@ -25934,7 +26037,7 @@ LeviathanEventSection.CreateToggle(
 						AutoAttackLeviathan()
 					end)
 					if X then
-						print(X)
+						LogLoopError(X)
 					end
 				end
 			end)
@@ -26050,7 +26153,7 @@ LeviathanEventSection.CreateToggle(
 						ShootHeartLeviathan()
 					end)
 					if s then
-						print(s)
+						LogLoopError(s)
 					end
 				end
 			end)
@@ -26371,6 +26474,20 @@ local function X(I, _)
 	J.TextScaled = true
 	J.TextSize = 14
 	J.TextWrapped = true
+	-- noi nut len / xuong 1 lan (truoc day noi lai moi khung hinh -> ro ri ket noi)
+	local function push(v)
+		local root = getRoot(I.Character)
+		local mover = root and root:FindFirstChild(s)
+		if mover then
+			mover.Velocity = Vector3.new(0, v, 0)
+		end
+	end
+	J.MouseButton1Click:Connect(function()
+		push(-20)
+	end)
+	H.MouseButton1Click:Connect(function()
+		push(20)
+	end)
 	l = game:GetService("RunService").RenderStepped:Connect(function()
 		y = getRoot(I.Character)
 		P = workspace.CurrentCamera
@@ -26394,12 +26511,6 @@ local function X(I, _)
 			if g.Z < 0 then
 				l.Velocity = l.Velocity - P.CFrame.LookVector * (g.Z * ((_ and vehicleflyspeed or iyflyspeed) * 50))
 			end
-			J.MouseButton1Click:Connect(function()
-				l.Velocity = Vector3.new(0, -20, 0)
-			end)
-			H.MouseButton1Click:Connect(function()
-				l.Velocity = Vector3.new(0, 20, 0)
-			end)
 		end
 	end)
 end
@@ -26744,7 +26855,7 @@ RaceDracoSection.CreateToggle(
 						AutoUpgradeRaceDraco()
 					end)
 					if s then
-						print(s)
+						LogLoopError(s)
 					end
 				end
 			end)
@@ -26892,7 +27003,7 @@ ToggleAutoTrialDraco = RaceDracoSection.CreateToggle(
 						end
 					end)
 					if s then
-						print(s)
+						LogLoopError(s)
 					end
 				end
 			end)
@@ -27597,7 +27708,7 @@ RaceDracoSection.CreateToggle(
 						FullyDraco()
 					end)
 					if R then
-						print(R)
+						LogLoopError(R)
 					end
 				end
 			end)
@@ -28082,7 +28193,7 @@ RaceNormalSection.CreateToggle(
 						UpgradeRaceV2AndV3()
 					end)
 					if R then
-						print(R)
+						LogLoopError(R)
 					end
 				end
 			end)
@@ -28270,7 +28381,7 @@ RaceNormalSection.CreateToggle(
 						GetCyborg()
 					end)
 					if R then
-						print(R)
+						LogLoopError(R)
 					end
 				end
 			end)
@@ -28419,7 +28530,7 @@ RaceNormalSection.CreateToggle(
 						GetRaceGhoul()
 					end)
 					if R then
-						print(R)
+						LogLoopError(R)
 					end
 				end
 			end)
@@ -28675,7 +28786,7 @@ getgenv().ToggleAutoChooseGears = RaceV4Section.CreateToggle(
 						ChooseGearV4()
 					end)
 					if R then
-						print(R)
+						LogLoopError(R)
 					end
 				end
 			end)
@@ -28744,7 +28855,7 @@ RaceV4Section.CreateToggle(
 						end
 					end)
 					if R then
-						print(R)
+						LogLoopError(R)
 					end
 				end
 			end)
@@ -29380,7 +29491,7 @@ spawn(function()
 				AutoTrialV4()
 			end)
 			if R then
-				print(g, R)
+				LogLoopError(R)
 			end
 		end
 		pcall(function()
@@ -29497,7 +29608,7 @@ GetItemsSection.CreateToggle(
 						GetRainBowHaki()
 					end)
 					if R then
-						print(R)
+						LogLoopError(R)
 					end
 				end
 			end)
@@ -29852,7 +29963,7 @@ GetItemsSection.CreateToggle(
 						AutoSoulGuitar()
 					end)
 					if R then
-						print(R)
+						LogLoopError(R)
 					end
 				end
 			end)
@@ -30356,7 +30467,7 @@ GetItemsSection.CreateToggle({ Title = "Auto CDK", Desc = nil, Default = Setting
 					GetCDK()
 				end)
 				if R then
-					print(R)
+					LogLoopError(R)
 				end
 			end
 		end)
@@ -30423,7 +30534,7 @@ GetItemsSection.CreateToggle({ Title = "Auto Yama", Desc = nil, Default = Settin
 					GetYama()
 				end)
 				if R then
-					print(R)
+					LogLoopError(R)
 				end
 			end
 		end)
@@ -30520,7 +30631,7 @@ GetItemsSection.CreateToggle(
 						GetTushita()
 					end)
 					if R then
-						print(R)
+						LogLoopError(R)
 					end
 				end
 			end)
@@ -31158,7 +31269,7 @@ MasteryWeaponSection.CreateToggle(
 						end
 					end)
 					if f then
-						print(f)
+						LogLoopError(f)
 					end
 				end
 			end)
@@ -31426,7 +31537,7 @@ UpgradeWeaponSection.CreateToggle(
 						AutoUpgradeWeapon("Sword")
 					end)
 					if f then
-						print(f)
+						LogLoopError(f)
 					end
 				end
 			end)
@@ -31444,7 +31555,7 @@ UpgradeWeaponSection.CreateToggle(
 						AutoUpgradeWeapon("Gun")
 					end)
 					if f then
-						print(f)
+						LogLoopError(f)
 					end
 				end
 			end)
@@ -31937,7 +32048,7 @@ FarmingVolcanoSection.CreateToggle(
 						AutoAttackVolcano()
 					end)
 					if f then
-						print(f)
+						LogLoopError(f)
 					end
 				end
 			end)
@@ -32463,7 +32574,7 @@ FullyVolcanoSection.CreateToggle(
 						FullyEventVolcano()
 					end)
 					if s then
-						print(s)
+						LogLoopError(s)
 					end
 				end
 			end)
@@ -32867,6 +32978,7 @@ function ESPPlayer()
 		H.Center = true
 		H.Font = 1
 		spawn(function()
+			local nextText = 0
 			repeat
 				task.wait()
 				local ok = pcall(function()
@@ -32879,12 +32991,16 @@ function ESPPlayer()
 					end
 					local g, f = game.workspace.CurrentCamera:WorldToViewportPoint(hrp.Position)
 					if f then
-						X.Text = b.Name .. " (" .. math.round(t:DistanceFromCharacter(hrp.Position)) .. "m)"
+						-- vi tri cap nhat moi khung hinh, chu chi can 5 lan / giay
+						if tick() >= nextText then
+							nextText = tick() + 0.2
+							X.Text = b.Name .. " (" .. math.round(t:DistanceFromCharacter(hrp.Position)) .. "m)"
+							local ratio = math.clamp(hum.Health / math.max(hum.MaxHealth, 1), 0, 1)
+							H.Text = "HP " .. math.floor(hum.Health) .. " / " .. math.floor(hum.MaxHealth)
+							H.Color = Color3.fromRGB(255 * (1 - ratio) + 80 * ratio, 80 + 175 * ratio, 90)
+						end
 						X.Position = Vector2.new(g.X, g.Y - 24)
 						X.Visible = true
-						local ratio = math.clamp(hum.Health / math.max(hum.MaxHealth, 1), 0, 1)
-						H.Text = "HP " .. math.floor(hum.Health) .. " / " .. math.floor(hum.MaxHealth)
-						H.Color = Color3.fromRGB(255 * (1 - ratio) + 80 * ratio, 80 + 175 * ratio, 90)
 						H.Position = Vector2.new(g.X, g.Y - 6)
 						H.Visible = true
 					else
@@ -32908,7 +33024,7 @@ end
 ESPSection.CreateToggle({ Title = "ESP Player", Desc = nil, Default = Settings["ESP Player"] or false }, function(b)
 	if b then
 		spawn(function()
-			while Settings["ESP Player"] and (wait()) do
+			while Settings["ESP Player"] and (task.wait(0.1)) do
 				pcall(function()
 					ESPPlayer()
 				end)
@@ -33037,8 +33153,8 @@ UtilPlayerSection.CreateToggle(
 				local conn = game:GetService("RunService").Stepped:Connect(function()
 					local _, ch = WinHum()
 					if ch then
-						for _, p in ipairs(ch:GetDescendants()) do
-							if p:IsA("BasePart") and p.CanCollide then
+						for p in pairs(CharParts(ch)) do
+							if p.CanCollide then
 								p.CanCollide = false
 							end
 						end
@@ -33166,8 +33282,8 @@ do
 			if not flying or not h or not cam or not bv or not bg then
 				return
 			end
-			for _, part in ipairs(c:GetDescendants()) do
-				if part:IsA("BasePart") and part.CanCollide then
+			for part in pairs(CharParts(c)) do
+				if part.CanCollide then
 					part.CanCollide = false
 				end
 			end
@@ -34613,6 +34729,7 @@ spawn(function()
 	end)
 end)
 a.CreateButton({ Title = "Copy Config" }, function()
+	pcall(FlushSettings)
 	setclipboard(b((HttpService:JSONDecode(readfile(FolderName .. "/" .. SaveFileName)))))
 	A.CreateNoti({ Title = "Ryzen Hub", Desc = "Successfully Copy Config", ShowTime = 5 })
 end)
@@ -34717,8 +34834,8 @@ if not getgenv().__NOCLIP_STEPPED then
 			return Settings.Noclip or TweenManager.currentTween or ToggleNoclip()
 		end)
 		if ok and on then
-			for _, p in ipairs(char:GetDescendants()) do
-				if p:IsA("BasePart") and p.CanCollide then
+			for p in pairs(CharParts(char)) do
+				if p.CanCollide then
 					p.CanCollide = false
 				end
 			end
@@ -34818,14 +34935,7 @@ if not getgenv().WMainLoop then
 					TweenManager.CancelCurrent()
 				end
 			end
-			if ToggleNoclip() or Settings.Noclip then
-				local T, b, a = next, t.Character:GetDescendants()
-				for s, s in T, b, a do
-					if (s:IsA("MeshPart") or (s:IsA("Part"))) and s.CanCollide then
-						s.CanCollide = false
-					end
-				end
-			end
+			-- noclip: da xu ly o __NOCLIP_STEPPED (Stepped, truoc physics), khong lam lai o day
 		end)
 		task.spawn(function()
 			if Settings["Change WalkSpeed"] then
@@ -34888,7 +34998,7 @@ if not getgenv().WMainLoop then
 				end
 			end)
 			if T then
-				print(T)
+				LogLoopError(T)
 			end
 		end
 	end)
