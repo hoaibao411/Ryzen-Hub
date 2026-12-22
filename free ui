@@ -139,6 +139,15 @@ end
 ----------------------------------------------------------------------
 -- Thanh keo dung chung (Slider va SliderDropdown)
 ----------------------------------------------------------------------
+-- Chi 1 thanh keo hoat dong tai 1 thoi diem -> 1 cap su kien chuot dung chung thay vi 2 ket noi / slider
+local ActiveDrag
+Connect(UIS.InputChanged, function(i)
+	if ActiveDrag then ActiveDrag.Move(i) end
+end)
+Connect(UIS.InputEnded, function(i)
+	if ActiveDrag then ActiveDrag.Stop(i) end
+end)
+
 local function SliderBar(parent, min, max, rounding, suffix, onChange)
 	local S = { Min = min, Max = max, Value = min }
 	local row = New("Frame", { Parent = parent, Size = UDim2.new(1, 0, 0, 26), BackgroundTransparency = 1 })
@@ -173,37 +182,36 @@ local function SliderBar(parent, min, max, rounding, suffix, onChange)
 		if not editing then box.Text = tostring(v) .. (suffix or "") end
 		if fire and (changed or fire == "force") then onChange(v) end
 	end
-	local dragging, dInput, locked = false, nil, nil
+	local dInput, locked
+	local Drag = {}
 	local function fromX(x)
 		local w = rail.AbsoluteSize.X
 		if w <= 0 then return end
 		S.Set(S.Min + (S.Max - S.Min) * math.clamp((x - rail.AbsolutePosition.X) / w, 0, 1), true)
 	end
 	Connect(row.InputBegan, function(i)
-		if not IsPress(i) or dragging then return end
+		if not IsPress(i) or ActiveDrag then return end
 		if i.Position.X > rail.AbsolutePosition.X + rail.AbsoluteSize.X + 6 then return end
-		dragging, dInput = true, i
+		ActiveDrag, dInput = Drag, i
 		locked = LockScroll(row)
 		Tw(knob, 0.12, { Size = UDim2.fromOffset(20, 20) })
 		fromX(i.Position.X)
 	end)
-	Connect(UIS.InputChanged, function(i)
-		if not dragging then return end
+	function Drag.Move(i)
 		if dInput.UserInputType == Enum.UserInputType.Touch then
 			if i ~= dInput then return end
 		elseif i.UserInputType ~= Enum.UserInputType.MouseMovement then
 			return
 		end
 		fromX(i.Position.X)
-	end)
-	Connect(UIS.InputEnded, function(i)
-		if not dragging then return end
+	end
+	function Drag.Stop(i)
 		if i == dInput or (dInput.UserInputType == Enum.UserInputType.MouseButton1 and i.UserInputType == Enum.UserInputType.MouseButton1) then
-			dragging = false
+			ActiveDrag = nil
 			UnlockScroll(locked)
 			Tw(knob, 0.15, { Size = UDim2.fromOffset(16, 16) })
 		end
-	end)
+	end
 	Connect(box.Focused, function()
 		editing = true
 		box.Text = ""
@@ -608,8 +616,8 @@ function Elements:AddDropdown(idx, cfg)
 			end
 		end
 		refresh()
+		local main = el:FindFirstAncestor("Window")
 		conns[#conns + 1] = RunService.RenderStepped:Connect(function()
-			local main = el:FindFirstAncestor("Window")
 			if main and (not main.Parent or not main.Visible) then close() end
 		end)
 	end
