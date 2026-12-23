@@ -38,6 +38,14 @@ local GROUPS = {
 	{ title = "Legendary Swords", names = { "Oroshi", "Saishi", "Shizu" } },
 }
 local OTHER_TITLE = "Khac"
+local KEY_TITLE = "Key / Chen Thanh"
+local FLOWER_TITLE = "Hoa Race V2"
+local REALKID = "https://realkidapi.online/api.php"
+-- Fist of Darkness nam o Sea 2, God's Chalice o Sea 3
+local KEY_TARGETS = {
+	{ target = "Fist of Darkness", placeId = 4442272183 },
+	{ target = "God's Chalice", placeId = 7449423635 },
+}
 
 local knownNames = {}
 for _, g in ipairs(GROUPS) do
@@ -134,8 +142,64 @@ local function sameSea(pid)
 	return a ~= nil and a == b
 end
 
+-- Key / Chen Thanh: lay tu realkidapi. jobId cua API duoc ma hoa (REALKID_...), chi nhay duoc khi
+-- getgenv().RealKidDecodeJobId(chuoi) tra ve jobId that. Khong co ham do thi chi hien danh sach, khong nhay.
+local function loadKey()
+	local dec = env.RealKidDecodeJobId
+	local records, errs = {}, {}
+	for _, kt in ipairs(KEY_TARGETS) do
+		local body, herr = httpRaw(REALKID .. "?placeId=" .. kt.placeId .. "&target=" .. urlEncode(kt.target))
+		if not body then
+			table.insert(errs, kt.target .. ": " .. tostring(herr))
+		else
+			local ok2, data = pcall(function()
+				return HttpService:JSONDecode(body)
+			end)
+			if ok2 and type(data) == "table" then
+				for _, r in ipairs(data) do
+					if type(r) == "table" and type(r.jobId) == "string" then
+						local jid
+						if type(dec) == "function" then
+							local okd, v = pcall(dec, r.jobId)
+							if okd and type(v) == "string" and #v > 0 then
+								jid = v
+							end
+						end
+						local t = parseTime(tostring(r.updated_at))
+						table.insert(records, {
+							name = tostring(r.name or kt.target),
+							jobid = jid,
+							encoded = r.jobId,
+							placeid = tonumber(r.placeId) or kt.placeId,
+							players = tonumber(r.player_count) or 0,
+							age = t and math.max(0, os.time() - t) or 0,
+						})
+					end
+				end
+			else
+				table.insert(errs, kt.target .. ": du lieu khong hop le")
+			end
+		end
+	end
+	if #records == 0 and #errs > 0 then
+		return nil, table.concat(errs, "; ")
+	end
+	table.sort(records, function(a, b)
+		local sa = sameSea(a.placeid) and 0 or 1
+		local sb = sameSea(b.placeid) and 0 or 1
+		if sa ~= sb then
+			return sa < sb
+		end
+		return a.age < b.age
+	end)
+	return records
+end
+
 -- Tra ve danh sach {name, jobid, placeid, players, age} da sap xep (cung place truoc, moi nhat truoc)
 local function loadGroup(title)
+	if title == KEY_TITLE then
+		return loadKey()
+	end
 	local records = {}
 	local seen = {}
 	local function add(r)
@@ -582,6 +646,10 @@ local function showServerPage(title)
 				row.LayoutOrder = i
 				hoverEffect(row)
 				row.MouseButton1Click:Connect(function()
+					if not r.jobid then
+						result.Text = "Chua giai ma duoc jobId (can getgenv().RealKidDecodeJobId)"
+						return
+					end
 					local ok, e = joinServer(r)
 					result.Text = ok and ("Dang nhay toi server " .. string.sub(r.jobid, 1, 8) .. "...")
 						or ("Khong nhay duoc: " .. tostring(e))
@@ -682,6 +750,49 @@ local function showAutoPage()
 	end)
 end
 
+-- Hoa Race V2: bat/tat va chinh thoi gian doi server khi nhat hoa that bai. Win doc getgenv().RyzenFlowerHopOn / RyzenFlowerHopSec.
+local FLOWER_STEPS = { 20, 40, 60, 90, 120, 180 }
+local function showFlowerPage()
+	clearBody()
+	pageTitle.Text = FLOWER_TITLE
+	pageToken += 1
+	local on = env.RyzenFlowerHopOn ~= false
+	local sec = tonumber(env.RyzenFlowerHopSec) or 40
+	local toggle = makeButton(body, "", UDim2.fromOffset(0, 0), UDim2.new(1, 0, 0, 30))
+	local secBtn = makeButton(body, "", UDim2.fromOffset(0, 36), UDim2.new(1, 0, 0, 30))
+	local note = new("TextLabel", {
+		Size = UDim2.new(1, 0, 0, 60),
+		Position = UDim2.fromOffset(2, 74),
+		BackgroundTransparency = 1,
+		Font = Enum.Font.Gotham,
+		TextSize = 12,
+		TextColor3 = COL.dim,
+		TextWrapped = true,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextYAlignment = Enum.TextYAlignment.Top,
+		Text = "Ap dung cho Auto Upgrade Race V2-V3 trong Ryzen Hub (buoc Alchemist). Khong doi server khi dang giu Hoa 1 hoac Hoa 2, vi roi server la mat hoa.",
+		Parent = body,
+	})
+	hoverEffect(toggle)
+	hoverEffect(secBtn)
+	local function refresh()
+		toggle.Text = "  Doi server khi nhat hoa that bai: " .. (on and "BAT" or "TAT")
+		secBtn.Text = "  Thoi gian cho: " .. sec .. " giay (bam de doi)"
+		env.RyzenFlowerHopOn = on
+		env.RyzenFlowerHopSec = sec
+	end
+	toggle.MouseButton1Click:Connect(function()
+		on = not on
+		refresh()
+	end)
+	secBtn.MouseButton1Click:Connect(function()
+		local idx = table.find(FLOWER_STEPS, sec) or 0
+		sec = FLOWER_STEPS[(idx % #FLOWER_STEPS) + 1]
+		refresh()
+	end)
+	refresh()
+end
+
 -- An bang loi do cua Roblox khi nhay server that bai (do script vua goi nhay)
 task.spawn(function()
 	pcall(function()
@@ -715,6 +826,8 @@ local function selectTab(title)
 	end
 	if title == "Auto Hop" then
 		showAutoPage()
+	elseif title == FLOWER_TITLE then
+		showFlowerPage()
 	else
 		showServerPage(title)
 	end
@@ -744,6 +857,8 @@ for i, g in ipairs(GROUPS) do
 	addTab(g.title, i)
 end
 addTab(OTHER_TITLE, #GROUPS + 1)
+addTab(KEY_TITLE, #GROUPS + 2)
+addTab(FLOWER_TITLE, #GROUPS + 3)
 
 local function destroy()
 	autoOn = false
