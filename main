@@ -1,6 +1,31 @@
 if getgenv().__BF_LOADED then
 	return getgenv().__BF_RESULT
 end
+-- WBug: moi thong bao/loi cua script ghi vao file "bug.txt" trong thu muc workspace cua executor (khong in ra Console, khong co nut bat tat)
+function WBug(...)
+	local args = { n = select("#", ...), ... } -- ... chi dung duoc trong ham vararg, nen gom vao bang truoc khi vao pcall
+	pcall(function()
+		local n = args.n
+		local parts = {}
+		for i = 1, n do
+			parts[i] = tostring(args[i])
+		end
+		local line = os.date("%H:%M:%S") .. " " .. table.concat(parts, " ") .. "\n"
+		if not (writefile and appendfile and isfile) then
+			return
+		end
+		local FILE = "bug.txt"
+		if isfile(FILE) then
+			local okR, cur = pcall(readfile, FILE)
+			if okR and type(cur) == "string" and #cur > 300000 then
+				writefile(FILE, string.sub(cur, -100000))
+			end
+		else
+			writefile(FILE, "")
+		end
+		appendfile(FILE, line)
+	end)
+end
 
 repeat
 	wait()
@@ -52,7 +77,7 @@ task.spawn(function()
 	local ok, name = pcall(function()
 		return identifyexecutor and identifyexecutor() or "unknown"
 	end)
-	print("[BananaFix] executor:", ok and name or "unknown", "| thieu ham:", #miss > 0 and table.concat(miss, ", ") or "khong")
+	WBug("[BananaFix] executor:", ok and name or "unknown", "| thieu ham:", #miss > 0 and table.concat(miss, ", ") or "khong")
 end)
 local function uiStub()
 	return setmetatable({}, {
@@ -79,7 +104,7 @@ local function guardUI(obj, label)
 					res = table.pack(pcall(v, ...))
 				end
 				if not res[1] then
-					warn(("[BananaFix] %s.%s failed: %s"):format(label, tostring(k), tostring(res[2])))
+					WBug(("[BananaFix] %s.%s failed: %s"):format(label, tostring(k), tostring(res[2])))
 					return uiStub()
 				end
 				return guardUI(res[2], label .. "." .. tostring(k)), unpack(res, 3, res.n)
@@ -151,7 +176,7 @@ local function scanQuestTitle()
 	end
 	if candidate and not _scanWarned then
 		_scanWarned = true
-		warn("[win] quest counter label found outside a 'quest' path, not used: " .. candidate:GetFullName())
+		WBug("[Ryzen Hub] quest counter label found outside a 'quest' path, not used: " .. candidate:GetFullName())
 	end
 	return nil
 end
@@ -315,7 +340,7 @@ do
 			end
 		end
 		last[key] = now
-		print(key)
+		WBug("[Ryzen Hub loi] " .. key)
 	end
 end
 Settings = {}
@@ -371,7 +396,7 @@ do
 			queued = false
 			local ok, err = pcall(FlushSettings)
 			if not ok then
-				warn("[Ryzen] khong luu duoc cau hinh: " .. tostring(err))
+				WBug("[Ryzen] khong luu duoc cau hinh: " .. tostring(err))
 			end
 		end)
 	end
@@ -415,7 +440,7 @@ end
 Settings = ReadSetting()
 getgenv().Settings = Settings
 -- ===================== getgenv().Configs: ban ngoai de nguoi dung tu chinh ma khong dong vao source =====================
--- Dat getgenv().Configs TRUOC dong loadstring chay win (ngoai file public), vi du:
+-- Dat getgenv().Configs TRUOC dong loadstring chay Ryzen Hub (ngoai file public), vi du:
 --   getgenv().Configs = {
 --       Quest = { ["Dojo Trainer"] = true, ["Dragon Hunter"] = true, ["Katakuri/Bone/Tyrant"] = true, ["Elite Hunter"] = true },
 --       AutoLevelPipeline = true,
@@ -730,7 +755,7 @@ getgenv().ExploitReq = (syn and syn.request)
 	or requests
 getgenv().request = getgenv().request or getgenv().ExploitReq
 if getgenv().LoadScript then
-	return print("Double UI")
+	return WBug("Double UI")
 end
 getgenv().CheckPlaceId = game.PlaceId == 100117331123089 and 100117331123089 or 7449423635
 getgenv().CheckPlaceId2 = game.PlaceId == 4442272183 and 4442272183 or 79091703265657
@@ -1080,7 +1105,7 @@ local VI = {
 ["Ignore Craft Volcanic Magnet [ Fully Draco ]"]="Bỏ Qua Chế Volcanic Magnet [ Draco Trọn Gói ]",
 ["Ignore Craft Volcanic Magnet [ Fully ]"]="Bỏ Qua Chế Volcanic Magnet [ Trọn Gói ]",
 ["Input Discord Ping (Everyone/ID)"]="Nhập Ping Discord (Everyone/ID)",
-["Input JobId Normal And JobId win"]="Nhập JobId Thường Và JobId win",
+["Input JobId Normal And JobId Ryzen Hub"]="Nhập JobId Thường Và JobId Ryzen Hub",
 ["Input JumpPower"]="Nhập Sức Nhảy",
 ["Input Url Webhook"]="Nhập URL Webhook",
 ["Input WalkSpeed"]="Nhập Tốc Độ Chạy",
@@ -1664,7 +1689,7 @@ do
 				return loadstring(game:HttpGet("https://raw.githubusercontent.com/hoaibao411/Ryzen-Hub/refs/heads/main/free%20ui"))()
 			end)
 			if not okUI then
-				warn("[win-menu] khong tai duoc UI tu link: " .. tostring(lib))
+				WBug("[Ryzen Hub menu] khong tai duoc UI tu link: " .. tostring(lib))
 				return nil
 			end
 			return lib
@@ -1764,7 +1789,7 @@ do
 				Subtitle = tostring(cfg.Desc or ""),
 			})
 			if not okW or type(win) ~= "table" then
-				warn("[win-menu] Banana UI loi khi tao cua so, quay ve menu cu: " .. tostring(win))
+				WBug("[Ryzen Hub menu] Banana UI loi khi tao cua so, quay ve menu cu: " .. tostring(win))
 				A = Old
 				return Old.CreateMain(a, b)
 			end
@@ -1805,10 +1830,10 @@ do
 						task.wait(0.25)
 					until img.IsLoaded or os.clock() - t0 > 4
 					if img.IsLoaded then
-						print("[win-menu] icon nut tron tai duoc: nguon " .. i .. " = " .. tostring(src))
+						WBug("[Ryzen Hub menu] icon nut tron tai duoc: nguon " .. i .. " = " .. tostring(src))
 						return
 					end
-					warn("[win-menu] icon khong tai duoc: " .. tostring(src))
+					WBug("[Ryzen Hub menu] icon khong tai duoc: " .. tostring(src))
 				end
 				pcall(function()
 					img.Visible = false
@@ -1886,7 +1911,7 @@ do
 						local ok, res = pcall(fn)
 						creating = false
 						if not ok then
-							warn("[win-menu] loi tao control: " .. tostring(res))
+							WBug("[Ryzen Hub menu] loi tao control: " .. tostring(res))
 							return nil
 						end
 						return res
@@ -2246,7 +2271,7 @@ do
 		A = adapted
 	else
 		if not okA then
-			warn("[win-menu] Banana UI loi, dung menu cu: " .. tostring(adapted))
+			WBug("[Ryzen Hub menu] Banana UI loi, dung menu cu: " .. tostring(adapted))
 		end
 		A = Old
 	end
@@ -2374,7 +2399,7 @@ local BUILD_SLICE = 0.006 -- moi frame danh toi da 6ms de dung, tab lon khong la
 
 local function RunJob(job)
 	local ok, err = pcall(job.Build, job.Owner.Container, job.Order)
-	if not ok then warn("[RyzenMenu] loi dung giao dien: " .. tostring(err)) end
+	if not ok then WBug("[RyzenMenu] loi dung giao dien: " .. tostring(err)) end
 end
 
 -- owner: tab hoac section. build(container, order) tao Instance.
@@ -3333,7 +3358,7 @@ return Library
 			if okE and type(libE) == "table" and type(libE.CreateWindow) == "function" then
 				return libE
 			else
-				warn("[Ryzen] menu nhung loi: " .. tostring(libE))
+				WBug("[Ryzen] menu nhung loi: " .. tostring(libE))
 			end
 		end
 		local URLS = {
@@ -3506,7 +3531,7 @@ return Library
 			local function run()
 				local ok, err = pcall(cb, table.unpack(args, 1, args.n))
 				if not ok then
-					warn("[TopiUI] initial callback error:", err)
+					WBug("[TopiUI] initial callback error:", err)
 				end
 			end
 			if flushed then
@@ -3988,7 +4013,7 @@ return Library
 					end
 				end
 				function obj.GetNewList()
-					warn("[TopiUI] slider dropdown khong ho tro GetNewList")
+					WBug("[TopiUI] slider dropdown khong ho tro GetNewList")
 				end
 				opt.FunctionCreate = obj
 				return obj
@@ -4332,7 +4357,7 @@ return Library
 	if okT and adaptedT then
 		A = adaptedT
 	elseif not okT then
-		warn("[win-menu] TopiUI loi, dung menu truoc: " .. tostring(adaptedT))
+		WBug("[Ryzen Hub menu] TopiUI loi, dung menu truoc: " .. tostring(adaptedT))
 	end
 end
 
@@ -4542,7 +4567,7 @@ SectionShopMisc.CreateToggle({ Title = "Buy Race Dragon", Desc = nil, Default = 
 					end
 				end)
 				if not ok then
-					warn("[Buy Race Dragon] " .. tostring(err))
+					WBug("[Buy Race Dragon] " .. tostring(err))
 				end
 			end
 		end)
@@ -4816,7 +4841,7 @@ end)
 SectionShopAbilities.CreateButton({ Title = "Soru [ $100,000 Beli ]" }, function()
 	game:GetService("ReplicatedStorage").Remotes.CommF_:InvokeServer("BuyHaki", "Soru")
 end)
--- ===================== win Status UI (v4) =====================
+-- ===================== Ryzen Hub Status UI (v4) =====================
 do
 	local Players = game:GetService("Players")
 	local lp = Players.LocalPlayer
@@ -5309,7 +5334,7 @@ do
 		gui.Enabled = v
 	end)
 end
--- ===================== end win Status UI =====================
+-- ===================== end Ryzen Hub Status UI =====================
 SectionStatus = PageStatusAndServer.CreateSection("Status")
 TimerLabel = SectionStatus.CreateLabel({ Title = "Timer" })
 TimerServerLabel = SectionStatus.CreateLabel({ Title = "Timer Server" })
@@ -5363,6 +5388,7 @@ HopSecServer = NullSec
 HopSecBoss = NullSec
 HopSecItem = NullSec
 HopSecMenu = PageHop.CreateSection("Menu Hop")
+HopSecNew = PageHop.CreateSection("Hop Key / Hoa Race V2")
 local HOP_MENU_URL = "https://raw.githubusercontent.com/hoaibao411/Ryzen-Hub/refs/heads/main/hop"
 local function OpenHopMenu()
 	task.spawn(function()
@@ -5371,7 +5397,7 @@ local function OpenHopMenu()
 			loadstring(game:HttpGet(HOP_MENU_URL))()
 		end)
 		if not okH then
-			warn("[Menu Hop] loi: " .. tostring(errH))
+			WBug("[Menu Hop] loi: " .. tostring(errH))
 			pcall(A.CreateNoti, { Title = "Menu Hop", Description = "Loi: " .. string.sub(tostring(errH), 1, 80) })
 		end
 	end)
@@ -5391,7 +5417,7 @@ SectionServer.CreateButton({ Title = "Open Gui Server Browser (Low Player and Pi
 	local f, K = game:GetService("Players"), game:GetService("TweenService")
 	local R, R, m = f.LocalPlayer, game.PlaceId, syn and syn.request or http_request or request
 	if not m then
-		warn("[ServerBrowser] Executor does not support http_request")
+		WBug("[ServerBrowser] Executor does not support http_request")
 		return
 	end
 	if game.CoreGui:FindFirstChild("SB_UI") then
@@ -5881,7 +5907,7 @@ SectionServer.CreateButton({ Title = "Open Gui Server Browser (Low Player and Pi
 				end
 				V("RATE LIMITED \226\128\148 WAITING " .. math.floor(m) .. "s", Q.AMBER)
 				D(string.format("\226\143\179 429 \226\128\148 RETRYING IN %.0fs", m), Q.AMBER)
-				warn(
+				WBug(
 					string.format(
 						"[ServerBrowser] 429 \226\128\148 waiting %.1fs (attempt %d/%d)",
 						m,
@@ -6175,7 +6201,7 @@ SectionServer.CreateButton({ Title = "Open Gui Server Browser (Low Player and Pi
 				end
 				V(e, Q.RED)
 				D(e, Q.RED)
-				warn("[ServerBrowser] " .. e .. " | Page: " .. E.pages)
+				WBug("[ServerBrowser] " .. e .. " | Page: " .. E.pages)
 				P = Y
 				break
 			end
@@ -6262,7 +6288,7 @@ end)
 StatusPlaceId = SectionServer.CreateLabel({ Title = "PlaceId: " .. game.PlaceId })
 local G = ""
 SectionServer.CreateBox(
-	{ Title = "Input JobId Normal And JobId win", Placeholder = "Type here", Number = false, Default = nil },
+	{ Title = "Input JobId Normal And JobId Ryzen Hub", Placeholder = "Type here", Number = false, Default = nil },
 	function(f)
 		G = f
 	end
@@ -6291,7 +6317,7 @@ function tryTeleport(K, R, m)
 	if E then
 		m.done = true
 	else
-		warn("Teleport th\225\186\165t b\225\186\161i:", K, l)
+		WBug("Teleport th\225\186\165t b\225\186\161i:", K, l)
 	end
 end
 function teleportSmart(K)
@@ -6348,6 +6374,63 @@ function CheckJobIdServer()
 	end
 	return R
 end
+-- Hop banner: the nho tim, dem nguoc truoc moi lan doi server (khong chan luong hop)
+do
+	local bannerGui, bannerToken = nil, 0
+	getgenv().RyzenHopBanner = function(reason, seconds)
+		pcall(function()
+			bannerToken = bannerToken + 1
+			local my = bannerToken
+			local parent = (gethui and gethui()) or game:GetService("CoreGui")
+			if bannerGui and bannerGui.Parent then
+				bannerGui:Destroy()
+			end
+			local gui = Instance.new("ScreenGui")
+			gui.Name = "RyzenHopBanner"
+			gui.ResetOnSpawn = false
+			gui.IgnoreGuiInset = true
+			gui.DisplayOrder = 1000
+			gui.Parent = parent
+			bannerGui = gui
+			local pill = Instance.new("Frame")
+			pill.AnchorPoint = Vector2.new(0.5, 0)
+			pill.Position = UDim2.new(0.5, 0, 0, 14)
+			pill.Size = UDim2.fromOffset(300, 34)
+			pill.BackgroundColor3 = Color3.fromRGB(88, 82, 126)
+			pill.BorderSizePixel = 0
+			pill.Parent = gui
+			Instance.new("UICorner", pill).CornerRadius = UDim.new(1, 0)
+			local stroke = Instance.new("UIStroke", pill)
+			stroke.Color = Color3.fromRGB(165, 120, 255)
+			stroke.Thickness = 1.5
+			local lbl = Instance.new("TextLabel")
+			lbl.Size = UDim2.fromScale(1, 1)
+			lbl.BackgroundTransparency = 1
+			lbl.Font = Enum.Font.GothamBold
+			lbl.TextSize = 14
+			lbl.TextColor3 = Color3.fromRGB(252, 250, 255)
+			lbl.Parent = pill
+			local endAt = os.clock() + (tonumber(seconds) or 5)
+			task.spawn(function()
+				while bannerToken == my and gui.Parent do
+					local left = endAt - os.clock()
+					if left <= 0 then
+						break
+					end
+					lbl.Text = string.format("%s | doi server sau %.0fs", tostring(reason or "Hop"), math.ceil(left))
+					task.wait(0.25)
+				end
+				if bannerToken == my and gui.Parent then
+					lbl.Text = tostring(reason or "Hop") .. " | dang doi server..."
+					task.wait(2.5)
+				end
+				if bannerToken == my and gui.Parent then
+					gui:Destroy()
+				end
+			end)
+		end)
+	end
+end
 function HopServer(R)
 	local function m()
 		for E = 1, 100, 1 do
@@ -6368,7 +6451,11 @@ function HopServer(R)
 	require(game:GetService("ReplicatedStorage").Notification)
 		.new("<Color=Red>W : Wait " .. K .. "s [Hop Server]<Color=/>")
 		:Display()
-	while wait(K) do
+	while true do
+		pcall(getgenv().RyzenHopBanner, "Hop Server", K)
+		if not wait(K) then
+			break
+		end
 		require(game:GetService("ReplicatedStorage").Notification)
 			.new("<Color=Red>W : Hop Server<Color=/>")
 			:Display()
@@ -6760,7 +6847,7 @@ do
 		end)
 	end
 	VxezeLog = function(a, b)
-		print("[SecretQuest]", tostring(a), tostring(b))
+		WBug("[SecretQuest]", tostring(a), tostring(b))
 	end
 	FormatMagnetTime = function(n)
 		n = math.max(0, math.floor(tonumber(n) or 0))
@@ -12814,7 +12901,7 @@ HiddenEventSection.CreateToggle({
 			end
 
 			if not ok then
-				print("[SecretQuest]", result)
+				WBug("[SecretQuest]", result)
 				HiddenEvent.lastError = tostring(result)
 				HiddenEvent.errors = (HiddenEvent.errors or 0) + 1
 				if HiddenEvent.errors % 20 == 1 then
@@ -12947,7 +13034,7 @@ do
 		DashCooldown = nil,
 	}
 	local function log(...)
-		print("[win-surv]", ...)
+		WBug("[Ryzen Hub surv]", ...)
 	end
 	local function notify(t, d)
 		pcall(function()
@@ -12981,7 +13068,7 @@ do
 					if not v then
 						if not energyWarned then
 							energyWarned = true
-							warn("[win-surv] Khong thay NumberValue/IntValue '" .. CFG.EnergyName .. "' tren Character. Bam Dump de lay ten that.")
+							WBug("[Ryzen Hub surv] Khong thay NumberValue/IntValue '" .. CFG.EnergyName .. "' tren Character. Bam Dump de lay ten that.")
 						end
 						return
 					end
@@ -12996,7 +13083,7 @@ do
 					end
 				end)
 				if not ok then
-					warn("[win-surv] Infinite Energy loi: " .. tostring(err))
+					WBug("[Ryzen Hub surv] Infinite Energy loi: " .. tostring(err))
 				end
 			end
 		end
@@ -13182,14 +13269,14 @@ do
 		local text = table.concat(out, "\n")
 		pcall(function()
 			if writefile then
-				writefile("win_dump_survival.txt", text)
+				writefile("RyzenHub_dump_survival.txt", text)
 			end
 		end)
 		local copied = pcall(function()
 			setclipboard(text)
 		end)
-		log("Dump xong: " .. #out .. " dong -> win_dump_survival.txt" .. (copied and " + clipboard" or ""))
-		notify("Dump xong", #out .. " dong. Da ghi win_dump_survival.txt" .. (copied and " va copy clipboard." or "."))
+		log("Dump xong: " .. #out .. " dong -> RyzenHub_dump_survival.txt" .. (copied and " + clipboard" or ""))
+		notify("Dump xong", #out .. " dong. Da ghi RyzenHub_dump_survival.txt" .. (copied and " va copy clipboard." or "."))
 	end)
 end
 -- ===== Checklist Extras (Dot 38): version, anti-stuck, safe zone, spectate, teleport NPC, doi Sea, race skill, key =====
@@ -13235,7 +13322,7 @@ do
 		"1.34: Infinite Energy, God Mode client, Dump",
 		"1.27: Thay menu bang thu vien Banana",
 	}
-	local function log(...) print("[win-extra]", ...) end
+	local function log(...) WBug("[Ryzen Hub extra]", ...) end
 	local function notify(t, d)
 		pcall(function() A.CreateNoti({ Title = t, Desc = d, ShowTime = 5 }) end)
 	end
@@ -13247,7 +13334,7 @@ do
 	SectionExtras.CreateLabel({ Title = "Version: " .. SCRIPT_VERSION })
 	SectionExtras.CreateButton({ Title = "Changelog" }, function()
 		local text = table.concat(CHANGELOG, "\n")
-		print("[win-extra] Changelog:\n" .. text)
+		WBug("[Ryzen Hub extra] Changelog:\n" .. text)
 		pcall(function() if setclipboard then setclipboard(text) end end)
 		notify("Changelog", "Da in ra console + copy clipboard.")
 	end)
@@ -13481,7 +13568,7 @@ do
 				if m.Name:find("%[Boss%]") or m.Name:lower():find("boss") then
 					local h = m:FindFirstChildOfClass("Humanoid")
 					n = n + 1
-					print("[win-extra] BOSS " .. m.Name .. " HP=" .. (h and math.floor(h.Health) or "?"))
+					WBug("[Ryzen Hub extra] BOSS " .. m.Name .. " HP=" .. (h and math.floor(h.Health) or "?"))
 				end
 			end
 		end
@@ -13587,7 +13674,7 @@ do
 						end
 					until not IsMobAlive(P) or not TrainDummyOn
 				end)
-				if not ok then warn("[Training With Dummy] " .. tostring(err)) end
+				if not ok then WBug("[Training With Dummy] " .. tostring(err)) end
 			end
 		end)
 	end)
@@ -13745,6 +13832,41 @@ do
 			end
 		end)
 	end)
+	-- Auto Try Lucky / Auto Pray (lay tu Rizer): bay toi bia mo o Haunted Castle roi goi gravestoneEvent 1 (Try Lucky) hoac 2 (Pray)
+	local graveCF = CFrame.new(-8761.3154296875, 164.85829162598, 6161.1567382813)
+	local function graveLoop(flagName, arg)
+		task.spawn(function()
+			while Settings[flagName] do
+				local ok, err = pcall(function()
+					local hrp = t.Character and t.Character:FindFirstChild("HumanoidRootPart")
+					if not hrp then
+						return
+					end
+					if (hrp.Position - graveCF.Position).Magnitude > 12 then
+						toTarget(graveCF)
+					else
+						game:GetService("ReplicatedStorage").Remotes.CommF_:InvokeServer("gravestoneEvent", arg)
+					end
+				end)
+				if not ok then
+					WLogError(err)
+				end
+				task.wait(0.5)
+			end
+		end)
+	end
+	ExtItemSec.CreateToggle({ Title = "Auto Try Lucky", Desc = "Bia mo Haunted Castle: gravestoneEvent 1", Default = Settings["Auto Try Lucky"] or false }, function(v)
+		SaveSettings("Auto Try Lucky", v)
+		if v then
+			graveLoop("Auto Try Lucky", 1)
+		end
+	end)
+	ExtItemSec.CreateToggle({ Title = "Auto Pray", Desc = "Bia mo Haunted Castle: gravestoneEvent 2", Default = Settings["Auto Pray"] or false }, function(v)
+		SaveSettings("Auto Pray", v)
+		if v then
+			graveLoop("Auto Pray", 2)
+		end
+	end)
 	NullSec.CreateButton({ Title = "Soul Guitar: doc tien do" }, function()
 		local out = {}
 		for _, s in ipairs({ "Check", "Trophies", "Pipes", "Gravestones", "Ghost" }) do
@@ -13788,7 +13910,7 @@ do
 							end
 						until not IsMobAlive(P) or not on
 					end)
-					if not ok then warn("[" .. title .. "] " .. tostring(err)) end
+					if not ok then WBug("[" .. title .. "] " .. tostring(err)) end
 				end
 			end)
 		end)
@@ -13909,9 +14031,9 @@ do
 		TFA.combo = TFA.combo % 5 + 1
 		pcall(remote.FireServer, remote, TFA.combo)
 	end
-	ExtFastSec.CreateToggle({ Title = "Tan cong nhanh (ban remote cua Tool)", Default = true }, function(v)
+	-- Tan cong nhanh (Tool) va Fast Gun: luon bat, da bo cong tac khoi menu
+	do
 		if TFA.conn then TFA.conn:Disconnect() TFA.conn = nil end
-		if not v then return end
 		TFA.acc = 0
 		TFA.conn = RunService.Heartbeat:Connect(function(dt)
 			TFA.acc = TFA.acc + dt
@@ -13921,7 +14043,8 @@ do
 				pcall(tfaStep)
 			end
 		end)
-	end)
+		getgenv().RyzenFastGun = true
+	end
 	ExtFastSec.CreateSlider({ Title = "Tan cong nhanh: tam danh (stud)", Min = 5, Max = 40, Default = 12, Precise = true }, function(v) TFA.range = v end)
 	ExtFastSec.CreateSlider({ Title = "Tan cong nhanh: gian cach (ms)", Min = 50, Max = 1000, Default = 200, Precise = true }, function(v) TFA.interval = v / 1000 end)
 
@@ -14336,7 +14459,7 @@ SectionLocalPlayerMain.CreateButton(
 		end
 		function UploadSchemaToWeb(m, E)
 			if not m or not E then
-				warn("\226\157\140 Missing authId or userId for schema upload")
+				WBug("\226\157\140 Missing authId or userId for schema upload")
 				return false
 			end
 			local l = BuildSchema()
@@ -14349,17 +14472,17 @@ SectionLocalPlayerMain.CreateButton(
 				})
 			end)
 			if Q and S.StatusCode == 200 then
-				print("\226\156\133 Schema initialized (first time)")
+				WBug("\226\156\133 Schema initialized (first time)")
 				return true
 			end
 			if Q and S.StatusCode == 409 then
-				print("\226\132\185\239\184\143 Schema already exists, skipping upload")
+				WBug("\226\132\185\239\184\143 Schema already exists, skipping upload")
 				return true
 			end
-			warn("\226\157\140 Schema upload failed")
+			WBug("\226\157\140 Schema upload failed")
 			if Q then
-				warn("Status:", S.StatusCode)
-				warn("Body:", S.Body)
+				WBug("Status:", S.StatusCode)
+				WBug("Body:", S.Body)
 			end
 			return false
 		end
@@ -14377,18 +14500,18 @@ SectionLocalPlayerMain.CreateButton(
 				})
 			end)
 			if Q and S.StatusCode == 200 then
-				print("\226\156\133 Schema UPDATED \226\134\146 web will reload")
+				WBug("\226\156\133 Schema UPDATED \226\134\146 web will reload")
 			else
-				warn("\226\157\140 Push schema failed")
+				WBug("\226\157\140 Push schema failed")
 				if Q then
-					warn("Status:", S.StatusCode)
-					warn("Body:", S.Body)
+					WBug("Status:", S.StatusCode)
+					WBug("Body:", S.Body)
 				end
 			end
 		end
 		local m, E = getgenv().Key, game.Players.LocalPlayer.Name
 		if not m then
-			warn("Missing Key, cannot push data")
+			WBug("Missing Key, cannot push data")
 			return
 		end
 		request({
@@ -15592,7 +15715,7 @@ function travelFunctions.TweenBypass(y, x)
 		end
 	end)
 	if not k then
-		warn("[TweenBypass ERROR]:", P)
+		WBug("[TweenBypass ERROR]:", P)
 	end
 	return false
 end
@@ -16140,14 +16263,14 @@ do
 
 	local function dbg(...)
 		if getgenv().DebugSea3 then
-			print("[Sea3]", ...)
+			WBug("[Sea3]", ...)
 		end
 	end
 	local lastWhy = 0
 	local function why(msg)
 		if getgenv().DebugSea3 and tick() - lastWhy > 3 then
 			lastWhy = tick()
-			print("[Sea3] bỏ qua cổng:", msg)
+			WBug("[Sea3] bỏ qua cổng:", msg)
 		end
 	end
 
@@ -16310,6 +16433,13 @@ do
 		end
 		local pos = H.Position
 		local hops
+		-- Cong chi co nghia khi nguoi choi dang o gan mot dao cong. nearestHub luon tra ve dao "gan nhat" ke ca khi cach 8000+ stud
+		-- (vd. Haunted Castle: gan nhat la Tiki), khi do bay toi cong Tiki roi nhay doi cho cong mo -> lap di lap lai. Qua xa thi bay thang.
+		local _, hubDist = nearestHub(pos)
+		if hubDist and hubDist > (getgenv().Sea3HubRadius or 4000) then
+			why(("player cach moi dao cong %d stud (> %d), bay thang"):format(hubDist, getgenv().Sea3HubRadius or 4000))
+			return false
+		end
 		local island = getgenv().SubmarineDest(targetPos)
 		if island then
 			-- đích gần đảo đi tàu ngầm: tới Submerged bằng logic trung gian, rồi khối Submerged trong toTarget lo phần npc
@@ -16355,6 +16485,13 @@ do
 
 		running, cancelled = true, false
 		getgenv().noclip = true
+		if tick() - (getgenv().__Sea3LogAt or 0) > 5 then
+			getgenv().__Sea3LogAt = tick()
+			WBug(("[Sea3] chay chuoi cong: %s | player=(%d,%d,%d) dich=(%d,%d,%d)"):format(
+				table.concat(hops, " | "),
+				pos.X, pos.Y, pos.Z, targetPos.X, targetPos.Y, targetPos.Z
+			))
+		end
 		local allOk = true
 		for _, key in ipairs(hops) do
 			local ok, res = pcall(runHop, HOP[key])
@@ -16412,7 +16549,7 @@ do
 			while tick() - st.tick < 0.6 do
 				local x, y = screenOf(st.pos)
 				if getgenv().DebugTreeClick then
-					print("[TreeClick]", math.floor(x), math.floor(y))
+					WBug("[TreeClick]", math.floor(x), math.floor(y))
 				end
 				vim:SendMouseButtonEvent(x, y, 0, true, game, 1)
 				vim:SendMouseButtonEvent(x, y, 0, false, game, 1)
@@ -16444,7 +16581,7 @@ do
 
 	local function dbg(...)
 		if getgenv().DebugTemple then
-			print("[Temple]", ...)
+			WBug("[Temple]", ...)
 		end
 	end
 
@@ -16522,7 +16659,7 @@ do
 			return game:GetService("ReplicatedStorage").Remotes.CommF_:InvokeServer("GetUnlockables")
 		end)
 		if getgenv().DebugUnlock then
-			print("[Unlock]", flag, ok, typeof(res), type(res) == "table" and tostring(res[flag]) or "-")
+			WBug("[Unlock]", flag, ok, typeof(res), type(res) == "table" and tostring(res[flag]) or "-")
 		end
 		if ok and type(res) == "table" and res[flag] then
 			cache[flag] = true
@@ -16548,7 +16685,7 @@ do
 		end)
 		getgenv().TikiBossRaw = res -- giá trị server trả về, dùng để kiểm tra
 		if getgenv().DebugTikiBoss then
-			print("[TikiBoss]", ok, typeof(res), tostring(res))
+			WBug("[TikiBoss]", ok, typeof(res), tostring(res))
 		end
 		if ok and res == true then
 			cache = true
@@ -17085,7 +17222,7 @@ function WAtkCount(k)
 		end
 		getgenv().WAtkRate = rate
 		if Settings["Attack Stats"] then
-			print(string.format("[win-atk] %.1f hit/s | dinh %.1f | tong %d", rate, WAtkStat.peak, WAtkStat.total))
+			WBug(string.format("[Ryzen Hub atk] %.1f hit/s | dinh %.1f | tong %d", rate, WAtkStat.peak, WAtkStat.total))
 		end
 		WAtkStat.n = 0
 		WAtkStat.t0 = nowT
@@ -17283,10 +17420,10 @@ local function WFruitRegisterHit(range, target)
 		WFruitLastHit = nowT
 		local list = AttackAOE(range, false)
 		local cnt = list and #list or 0
-		-- Log toi da 1 dong / 2 giay de debug M1 trai (loc Console bang "win-m1")
+		-- Log toi da 1 dong / 2 giay de debug M1 trai (loc Console bang "Ryzen Hub m1")
 		if nowT - (getgenv().__WM1Log or 0) > 2 then
 			getgenv().__WM1Log = nowT
-			print("[win-m1] range=" .. tostring(range) .. " targets=" .. tostring(cnt))
+			WBug("[Ryzen Hub m1] range=" .. tostring(range) .. " targets=" .. tostring(cnt))
 		end
 		if cnt == 0 then
 			-- AOE khong thay muc tieu (loc vulnerable/tam): danh thang vao quai ma farm dang nham, neu du gan
@@ -17302,7 +17439,7 @@ local function WFruitRegisterHit(range, target)
 				end
 				if nowT - (getgenv().__WM1Log2 or 0) > 2 then
 					getgenv().__WM1Log2 = nowT
-					print("[win-m1] AOE=0, danh thang quai: " .. tostring(rig.Name))
+					WBug("[Ryzen Hub m1] AOE=0, danh thang quai: " .. tostring(rig.Name))
 				end
 			end
 			return
@@ -17316,7 +17453,7 @@ local function WFruitRegisterHit(range, target)
 		table.clear(list)
 	end)
 	if not okP then
-		warn("[win-m1] loi: " .. tostring(errP))
+		WBug("[Ryzen Hub m1] loi: " .. tostring(errP))
 	end
 end
 getgenv().UseFruitM1 = function(g, E)
@@ -17345,7 +17482,7 @@ do
 	local WBEnemies = WBWk:WaitForChild("Enemies")
 	local WB_RANGE = 60
 	local WB_MAXMOB = 15
-	local WBLast, WBBusy = 0, false
+	local WBLast, WBBusy, WBBusyAt = 0, false, 0
 	local WBIdRemote, WBIdAttr
 	local function WBScanId(folder)
 		for _, c in ipairs(folder:GetChildren()) do
@@ -17407,6 +17544,16 @@ do
 		end
 		local tool = char:FindFirstChildOfClass("Tool")
 		if not tool then
+			-- Khong cam vu khi nhung co quai trong tam: tu cam lai vu khi da chon (truoc day phai bam chieu moi cam lai)
+			if tick() - (getgenv().__WBEquipAt or 0) > 1 and #WBTargets(char) > 0 then
+				getgenv().__WBEquipAt = tick()
+				pcall(function()
+					local nm = NameWeapon(Settings["Select Weapon"] or "Melee")
+					if nm then
+						equiptool(nm)
+					end
+				end)
+			end
 			return
 		end
 		local mobs = WBTargets(char)
@@ -17439,7 +17586,23 @@ do
 		local wt = tool:GetAttribute("WeaponType")
 		if (wt == "Melee" or wt == "Sword") and #allParts > 0 then
 			local seedRF = WBNet:FindFirstChild("seed")
-			local response = seedRF and seedRF:InvokeServer()
+			local response
+			if seedRF then
+				-- InvokeServer co the treo vo han: chay thread rieng, cho toi da 0.4s
+				local seedDone = false
+				task.spawn(function()
+					local okS, rS = pcall(seedRF.InvokeServer, seedRF)
+					if okS then
+						response = rS
+					end
+					seedDone = true
+				end)
+				local waited = 0
+				while not seedDone and waited < 0.4 do
+					task.wait(0.05)
+					waited = waited + 0.05
+				end
+			end
 			reAtk:FireServer()
 			local head = allParts[1][1]:FindFirstChild("Head")
 			if head then
@@ -17472,7 +17635,14 @@ do
 		end
 	end
 	WBRun.Heartbeat:Connect(function()
-		if not Settings["WB Attack"] or WBBusy then
+		if not Settings["WB Attack"] then
+			return
+		end
+		-- Watchdog: mot buoc danh treo qua 1.5s (vd. RemoteFunction khong tra loi) thi cho phep chay buoc moi, khong de cac don danh dung han
+		if WBBusy and time() - WBBusyAt > 1.5 then
+			WBBusy = false
+		end
+		if WBBusy then
 			return
 		end
 		local now = time()
@@ -17481,14 +17651,110 @@ do
 		end
 		WBLast = now
 		WBBusy = true
+		WBBusyAt = now
 		task.spawn(function()
 			local ok, err = pcall(WBStep)
 			if not ok and now - (getgenv().__WBErr or 0) > 5 then
 				getgenv().__WBErr = now
-				warn("[win-wb] loi: " .. tostring(err))
+				WBug("[Ryzen Hub wb] loi: " .. tostring(err))
 			end
 			WBBusy = false
 		end)
+	end)
+end
+-- ===== Danh tu xa lop 2 (tu hub tham khao LinkHive): CHAY SONG SONG voi Remote Attack o tren, khong thay the, khong co nut =====
+-- Tu bat khi Settings["WB Attack"] bat (luon bat). Tat bang getgenv().RyzenAttack2 = false truoc khi chay script.
+-- Khac lop 1: chay doc lap (khong bi WBBusy/seed treo chan), dich la tay quai (RightHand/LeftHand...) va dung SendHitsToServer cua game neu co.
+-- Chi danh quai trong workspace.Enemies trong 60 stud (khong danh nguoi choi).
+do
+	task.spawn(function()
+		local okInit, err0 = pcall(function()
+			local Pl = game:GetService("Players")
+			local lp = Pl.LocalPlayer
+			local RS = game:GetService("ReplicatedStorage")
+			local Run = game:GetService("RunService")
+			local Mods = RS:WaitForChild("Modules")
+			local Net = Mods:WaitForChild("Net")
+			local Enemies = workspace:WaitForChild("Enemies")
+			local RA = Net:WaitForChild("RE/RegisterAttack")
+			local RH = Net:WaitForChild("RE/RegisterHit")
+			local ARM = { "RightLowerArm", "RightUpperArm", "LeftLowerArm", "LeftUpperArm", "RightHand", "LeftHand" }
+			local sendHits, sendHitsAt = nil, 0
+			local function getSendHits()
+				if sendHits or tick() - sendHitsAt < 5 then
+					return sendHits
+				end
+				sendHitsAt = tick()
+				pcall(function()
+					local ps = lp:FindFirstChild("PlayerScripts")
+					local ls = ps and ps:FindFirstChildOfClass("LocalScript")
+					if ls and getsenv then
+						local env = getsenv(ls)
+						sendHits = env and env._G and env._G.SendHitsToServer or nil
+					end
+				end)
+				return sendHits
+			end
+			local combatRemote = false
+			pcall(function()
+				combatRemote = require(Mods.Flags).COMBAT_REMOTE_THREAD or false
+			end)
+			local lastErr = 0
+			Run.Heartbeat:Connect(function()
+				if getgenv().RyzenAttack2 == false or not Settings["WB Attack"] then
+					return
+				end
+				local ok, e = pcall(function()
+					local char = lp.Character
+					local root = char and char:FindFirstChild("HumanoidRootPart")
+					if not root or not char:FindFirstChildOfClass("Tool") then
+						return
+					end
+					local pos = root.Position
+					local heads, arms = {}, {}
+					for _, mob in ipairs(Enemies:GetChildren()) do
+						local h = mob:FindFirstChild("Humanoid")
+						local hrp = mob:FindFirstChild("HumanoidRootPart")
+						if h and hrp and h.Health > 0 and (hrp.Position - pos).Magnitude <= 60 then
+							local head = mob:FindFirstChild("Head") or mob.PrimaryPart
+							if head then
+								heads[#heads + 1] = { mob, head }
+							end
+							local arm = mob:FindFirstChild(ARM[math.random(#ARM)]) or mob.PrimaryPart
+							if arm then
+								arms[#arms + 1] = { mob, arm }
+							end
+							if #heads >= 15 then
+								break
+							end
+						end
+					end
+					if #heads == 0 then
+						return
+					end
+					-- duong 1: RegisterAttack + RegisterHit truc tiep len dau quai
+					RA:FireServer(2e-9)
+					RH:FireServer(heads[1][2], heads)
+					-- duong 2: danh qua tay quai, dung ham gui hit cua chinh game neu co
+					if #arms > 0 then
+						RA:FireServer(0)
+						local fn = combatRemote and getSendHits()
+						if fn then
+							fn(arms[1][2], arms)
+						elseif not combatRemote then
+							RH:FireServer(arms[1][2], arms)
+						end
+					end
+				end)
+				if not ok and tick() - lastErr > 5 then
+					lastErr = tick()
+					WBug("[Ryzen Hub attack2] loi: " .. tostring(e))
+				end
+			end)
+		end)
+		if not okInit then
+			WBug("[Ryzen Hub attack2] khong khoi dong duoc: " .. tostring(err0))
+		end
 	end)
 end
 getgenv().PathClickM1 = {}
@@ -17579,8 +17845,277 @@ getgenv().SpamGunDragonStorm = function(E)
 	L.Remotes.Validator2:FireServer(math.floor(d / V * 16777215), P)
 	m.Net:FindFirstChild("RE/ShootGunEvent"):FireServer(E.Position, { E })
 end
+-- ===== Fast Gun (module bat sung nhanh; ham toan cuc getgenv().AxlFastGunShoot) =====
+do
+local Players = game:GetService("Players")
+local localPlayer = Players.LocalPlayer
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+do
+local modules = ReplicatedStorage:WaitForChild("Modules")
+local UserInputService = game:GetService("UserInputService")
+local FastGun = {
+fn = nil,
+assist = nil,
+looked = 0,
+heat = {},
+last = {},
+data = {},
+ShootsPerTarget = { ["Dual Flintlock"] = 2 },
+SpecialShoots = {
+["Skull Guitar"] = "Custom",
+Bazooka = "Position",
+Cannon = "Position",
+Dragonstorm = "Overheat",
+},
+input = {
+UserInputType = (UserInputService.TouchEnabled and not UserInputService.MouseEnabled)
+and Enum.UserInputType.Touch or Enum.UserInputType.MouseButton1,
+Position = Vector3.zero,
+},
+}
+local function combatUtil()
+return require(modules.CombatUtil)
+end
+local function findViaAttack()
+local ok, fn = pcall(function()
+local cc = require(ReplicatedStorage.Controllers.CombatController)
+local found
+if getupvalues then
+local ups = getupvalues(cc.Attack)
+found = type(ups) == "table" and ups[9] or nil
+end
+if type(found) ~= "function" and getupvalue then
+found = getupvalue(cc.Attack, 9)
+end
+return found
+end)
+if not ok or type(fn) ~= "function" then return nil end
+local checked = false
+if debug.getconstants then
+local okc, consts = pcall(debug.getconstants, fn)
+if okc and type(consts) == "table" then
+checked = true
+if not table.find(consts, "LocalShotsLeft") then
+local okn, name = pcall(debug.info, fn, "n")
+local okp, nparams = pcall(debug.info, fn, "a")
+if not (okn and name == "shootGun" and okp and nparams == 2) then return nil end
+end
+end
+end
+if not checked and debug.info then
+local okn, name = pcall(debug.info, fn, "n")
+if okn and type(name) == "string" and name ~= "" and name ~= "shootGun" then return nil end
+end
+return fn
+end
+local function resolveShootGun()
+if FastGun.fn then return FastGun.fn end
+local gap = (FastGun.fails or 0) >= 3 and 30 or 3
+if tick() - FastGun.looked < gap then return nil end
+FastGun.looked = tick()
+FastGun.fn = findViaAttack()
+if not FastGun.fn and (FastGun.fails or 0) < 3 then pcall(function()
+for _, f in ipairs(getgc(false)) do
+if type(f) == "function" and f ~= getgenv().AxlGunShoot and islclosure(f) then
+local info = debug.getinfo(f)
+if info and info.numparams == 2 then
+local ok, consts = pcall(debug.getconstants, f)
+if ok and type(consts) == "table" and table.find(consts, "LocalShotsLeft") and table.find(consts, "LocalTotalShots") then
+FastGun.fn = f
+break
+end
+end
+end
+end
+end) end
+if FastGun.fn then
+pcall(function()
+for _, up in ipairs(getupvalues(FastGun.fn)) do
+if type(up) == "table" and type(rawget(up, "getTargetInfo")) == "function" then
+FastGun.assist = up
+break
+end
+end
+end)
+else
+FastGun.fails = (FastGun.fails or 0) + 1
+end
+return FastGun.fn
+end
+local function gunData(name)
+local cached = FastGun.data[name]
+if cached then return cached end
+local ok, result = pcall(function()
+return combatUtil():GetWeaponData(name)
+end)
+cached = (ok and type(result) == "table") and result or {}
+FastGun.data[name] = cached
+return cached
+end
+local function aimPartOf(target)
+if typeof(target) == "Vector3" then
+return { CFrame = CFrame.new(target), Position = target }
+end
+if typeof(target) == "CFrame" then
+return { CFrame = target, Position = target.Position }
+end
+if typeof(target) ~= "Instance" then return nil end
+if target:IsA("BasePart") then return target end
+local part = target:FindFirstChild("HumanoidRootPart") or target:FindFirstChild("Hitbox") or target.PrimaryPart
+if part then return part end
+local ok, pivot = pcall(function() return target:GetPivot() end)
+return ok and { CFrame = pivot, Position = pivot.Position } or nil
+end
+local function gunReady(tool, data)
+local now = tick()
+local cooldown = tonumber(data.Cooldown) or 0.2
+if data.ShootStyle == "Gatling" then
+local limit = (tonumber(data.OverheatLimit) or 3) - 0.1
+local state = FastGun.heat[tool.Name]
+if not state then
+state = { heat = 0, cooling = false, prev = now }
+FastGun.heat[tool.Name] = state
+end
+local dt = now - state.prev
+state.prev = now
+if state.cooling or dt > 0.4 then
+state.heat = math.max(state.heat - dt, 0)
+if state.heat <= 0 then state.cooling = false end
+else
+state.heat = state.heat + dt
+if state.heat >= limit then state.cooling = true end
+end
+if state.cooling then return false end
+else
+if not tool.Enabled or (tonumber(tool:GetAttribute("LocalShotsLeft")) or 1) < 1 then
+return false
+end
+if combatUtil():IsGunReloading(tool) then return false end
+end
+return now - (FastGun.last[tool.Name] or 0) >= cooldown
+end
+local gunAim, gunAimToken = nil, 0
+if _G.AxlAimProviders then
+table.insert(_G.AxlAimProviders, function()
+return gunAim
+end)
+end
+local mouseModule, mouseTried = nil, false
+local function getMouseModule()
+if not mouseTried then
+mouseTried = true
+local m = ReplicatedStorage:FindFirstChild("Mouse")
+if m and m:IsA("ModuleScript") then
+local ok, res = pcall(require, m)
+if ok and type(res) == "table" then mouseModule = res end
+end
+end
+return mouseModule
+end
+local function shootGunAt(target)
+local character = localPlayer.Character
+local tool = character and character:FindFirstChildOfClass("Tool")
+if not tool or tool.ToolTip ~= "Gun" then return false end
+local shootFn = resolveShootGun()
+local part = aimPartOf(target)
+if not shootFn or not part then return false end
+local data = gunData(tool.Name)
+local okReady, ready = pcall(gunReady, tool, data)
+if okReady and not ready then return false end
+local now = tick()
+local cooldown = tonumber(data.Cooldown) or 0.2
+local shots = FastGun.ShootsPerTarget[tool.Name] or 1
+if data.ShootStyle == "Gatling" then
+shots = math.clamp(math.floor((now - (FastGun.last[tool.Name] or 0)) / cooldown), 1, 3)
+end
+FastGun.last[tool.Name] = now
+local assist = FastGun.assist
+local original = assist and assist.getTargetInfo
+if assist then
+pcall(function() assist.getTargetInfo = function() return { Part = part } end end)
+end
+local aimPos = part.Position
+pcall(function()
+local cam = workspace.CurrentCamera
+local v = cam:WorldToViewportPoint(aimPos)
+if v.Z <= 0 or v.X < 0 or v.Y < 0 or v.X > cam.ViewportSize.X or v.Y > cam.ViewportSize.Y then
+cam.CFrame = CFrame.lookAt(cam.CFrame.Position, aimPos)
+v = cam:WorldToViewportPoint(aimPos)
+end
+local inset = game:GetService("GuiService"):GetGuiInset()
+FastGun.input.Position = Vector3.new(v.X - inset.X, v.Y - inset.Y, 0)
+end)
+gunAimToken = gunAimToken + 1
+local myAimToken = gunAimToken
+gunAim = aimPos
+_G.AxlPressAt = tick()
+local mouseMod = getMouseModule()
+local hadHit, oldHit = false, nil
+if mouseMod then
+pcall(function()
+oldHit = rawget(mouseMod, "Hit")
+hadHit = oldHit ~= nil
+mouseMod.Hit = CFrame.new(aimPos)
+end)
+end
+local fired = 0
+for _ = 1, shots do
+local ok, err = pcall(shootFn, tool, FastGun.input)
+if ok then
+fired = fired + 1
+FastGun.errs = 0
+else
+FastGun.errs = (FastGun.errs or 0) + 1
+FastGun.errAt = tick()
+end
+end
+if mouseMod then
+pcall(function()
+if hadHit then
+mouseMod.Hit = oldHit
+else
+mouseMod.Hit = nil
+end
+end)
+end
+if assist then pcall(function() assist.getTargetInfo = original end) end
+task.delay(0.25, function()
+if gunAimToken == myAimToken then gunAim = nil end
+end)
+return fired > 0
+end
+getgenv().AxlFastGunShoot = function(tool, target)
+if not tool or tool.ToolTip ~= "Gun" or not target then return false, false end
+if (FastGun.errs or 0) >= 3 and tick() - (FastGun.errAt or 0) < 15 then return false, false end
+if not resolveShootGun() then return false, false end
+local aim = target
+if FastGun.SpecialShoots[tool.Name] == "Position" then
+local part = aimPartOf(target)
+aim = part and part.Position
+if not aim then return false, true end
+end
+return shootGunAt(aim), true
+end
+end
+end
 function ShootM1(E)
 	spawn(function()
+		-- Fast Gun: thu ham bat nhanh truoc; chua giai quyet duoc ham ban thi roi ve cach cu ben duoi
+		do
+			local gunTool = t.Character and t.Character:FindFirstChildOfClass("Tool")
+			if
+				getgenv().RyzenFastGun ~= false
+				and type(getgenv().AxlFastGunShoot) == "function"
+				and gunTool
+				and gunTool.Name ~= "Skull Guitar"
+				and gunTool.Name ~= "Dragonstorm"
+			then
+				local okFast, _, handled = pcall(getgenv().AxlFastGunShoot, gunTool, E)
+				if okFast and handled then
+					return
+				end
+			end
+		end
 		if
 			not require(game:GetService("ReplicatedStorage").Modules.CombatUtil):IsGunReloading(
 				t.Character[NameWeapon("Gun")]
@@ -17843,6 +18378,24 @@ do
 		end
 	end
 end
+function WFreezePulledMob(mob)
+	local root = mob:FindFirstChild("HumanoidRootPart")
+	local hum = mob:FindFirstChildOfClass("Humanoid")
+	if not root or not hum then
+		return
+	end
+	hum.WalkSpeed = 0
+	hum.JumpPower = 0
+	root.CanCollide = false
+	local bv = root:FindFirstChild("RyzenHold")
+	if not bv then
+		bv = Instance.new("BodyVelocity")
+		bv.Name = "RyzenHold"
+		bv.MaxForce = Vector3.new(1e9, 1e9, 1e9)
+		bv.Velocity = Vector3.zero
+		bv.Parent = root
+	end
+end
 function BringMob(Q)
 	if not Settings["Bring Mob"] then
 		return
@@ -17916,6 +18469,8 @@ function BringMob(Q)
 				local ang = slot * 2.39996
 				local rad = 1.8 * math.sqrt(slot - 1)
 				Q.HumanoidRootPart.CFrame = l * CFrame.new(math.cos(ang) * rad, 0, math.sin(ang) * rad)
+				-- Dong bang quai sau khi gom (theo Rizer): khong cho chay, nhay, va cham hay troi di -> bay quai khong tan ra xa
+				pcall(WFreezePulledMob, Q)
 				WatchPulledMob(Q)
 			end
 			getgenv().DaBringMob = true
@@ -17962,101 +18517,23 @@ SettingFarmMainSection.CreateToggle(
 		SaveSettings("Attack No Animation ", I)
 	end
 )
--- Preset v2: ~10 goi danh/giay (1 goi moi nhip, nhip 0.1s) theo yeu cau; chinh lai bang thanh Attack Burst / Attack Interval
-if Settings["Attack Rate Preset"] ~= "v2" then
-	SaveSettings("Attack Burst", 1)
-	SaveSettings("Attack Rate Preset", "v2")
+-- Cac muc tan cong khoa co dinh (da an khoi menu): dung gia tri dang chay on dinh
+do
+	local FIXED = {
+		["Attack Rate Preset"] = "v2",
+		["Attack Burst"] = 1,
+		["Attack Interval"] = 0, -- nhip cua hiyt: moi frame mot goi (cu: 0.1 = 10 goi/giay)
+		["Attack Stats"] = false,
+		["Hit Shake"] = true,
+		["Hit Shake Power"] = 2,
+		["Fruit M1 Clicks"] = 1,
+		["WB Attack"] = true,
+	}
+	for k, v in pairs(FIXED) do
+		SaveSettings(k, v)
+	end
+	WShakeSet(true)
 end
-SettingFarmMainSection.CreateSlider(
-	{ Title = "Attack Burst", Min = 1, Max = 20, Default = Settings["Attack Burst"] or 1, Precise = false },
-	function(I)
-		SaveSettings("Attack Burst", I)
-	end
-)
-SettingFarmMainSection.CreateSlider(
-	{ Title = "Attack Interval", Min = 0, Max = 1, Default = Settings["Attack Interval"] or 0.1, Precise = true },
-	function(I)
-		SaveSettings("Attack Interval", I)
-	end
-)
-SettingFarmMainSection.CreateToggle(
-	{
-		Title = "Attack Stats",
-		Desc = "In hit/giay ra Console (loc 'win-atk')",
-		Default = Settings["Attack Stats"] or false,
-	},
-	function(v)
-		SaveSettings("Attack Stats", v)
-		print("[win-atk] Attack Stats = " .. tostring(v) .. " | tong goi da gui: " .. tostring(WAtkStat and WAtkStat.total or 0))
-	end
-)
-SettingFarmMainSection.CreateToggle(
-	{
-		Title = "Hit Shake",
-		Desc = "Rung man hinh khi danh (them vao hieu ung rung cua game)",
-		Default = Settings["Hit Shake"] ~= false,
-	},
-	function(v)
-		SaveSettings("Hit Shake", v)
-		WShakeSet(v)
-	end
-)
-SettingFarmMainSection.CreateSlider(
-	{ Title = "Hit Shake Power", Min = 1, Max = 10, Default = Settings["Hit Shake Power"] or 2, Precise = false },
-	function(I)
-		SaveSettings("Hit Shake Power", I)
-	end
-)
-if Settings["Hit Shake"] == nil then
-	SaveSettings("Hit Shake", true)
-end
-WShakeSet(Settings["Hit Shake"] ~= false)
-SettingFarmMainSection.CreateSlider(
-	{ Title = "Fruit M1 Clicks", Min = 1, Max = 6, Default = Settings["Fruit M1 Clicks"] or 1, Precise = false },
-	function(I)
-		SaveSettings("Fruit M1 Clicks", I)
-	end
-)
-SettingFarmMainSection.CreateToggle(
-	{
-		Title = "Remote Attack",
-		Desc = "Danh tu xa trong 60 stud (port tu BananaHub). Khi bat, thay cho cac ham danh cu",
-		Default = Settings["WB Attack"] or false,
-	},
-	function(v)
-		-- Chi ap preset khi nguoi dung chuyen tu TAT sang BAT (khong ghi de khi nap cau hinh da luu dang BAT)
-		local wasOn = Settings["WB Attack"] == true
-		SaveSettings("WB Attack", v)
-		print("[win-wb] Remote Attack = " .. tostring(v))
-		if v and not wasOn then
-			-- Preset dua tren so do (win_test) va muc da chay on dinh; khong phai toi uu da duoc chung minh cho kiem/melee.
-			local preset = {
-				{ "Attack Interval", 0.1, "slider" }, -- 0 lam gui >1000 goi/giay; 0.1 ~ 54 goi/giay on dinh
-				{ "Fruit M1 Clicks", 1, "slider" }, -- do duoc: >1 khong tang damage fruit
-				{ "Fruit No Hit", false, "toggle" },
-				{ "Bring Mob", true, "toggle" },
-				{ "Bring All Mobs", true, "toggle" },
-				{ "Bring Mob Count", 6, "slider" },
-			}
-			for _, p in ipairs(preset) do
-				pcall(function()
-					local rec = Options[p[1]]
-					local fc = rec and rec.FunctionCreate
-					if not fc then
-						warn("[win-wb] preset: khong thay muc '" .. p[1] .. "'")
-						return
-					end
-					if p[3] == "slider" then
-						fc.SetValue(p[2])
-					else
-						fc.SetStage(p[2])
-					end
-					print("[win-wb] preset: " .. p[1] .. " = " .. tostring(p[2]))
-				end)
-			end
-		end
-	end
-)
 SettingFarmMainSection.CreateToggle(
 	{
 		Title = "Fruit No Hit",
@@ -18065,7 +18542,7 @@ SettingFarmMainSection.CreateToggle(
 	},
 	function(v)
 		SaveSettings("Fruit No Hit", v)
-		print("[win-m1] Fruit No Hit = " .. tostring(v))
+		WBug("[Ryzen Hub m1] Fruit No Hit = " .. tostring(v))
 	end
 )
 SettingFarmMainSection.CreateToggle(
@@ -18111,6 +18588,251 @@ SettingFarmMainSection.CreateToggle(
 		SaveSettings("Auto Click", I)
 	end
 )
+do
+	-- Aura Fruit (lay tu hiyt): danh trai bang LeftClickRemote, ho tro Blade-Blade va Gas-Gas; mac dinh tat
+	local Players = game:GetService("Players")
+	local LP = Players.LocalPlayer
+	local WS = game:GetService("Workspace")
+	local Enemies = WS:WaitForChild("Enemies")
+	local Config = {
+		Enabled = true,
+		Range = 60,
+		AttackPlayers = false,
+		SecondFruit = true,
+	}
+	local function getRoot()
+		local character = LP.Character
+		return character and character:FindFirstChild("HumanoidRootPart")
+	end
+
+-- ===== Fruit attack =====
+local MULTI_HIT = { ["Blade-Blade"] = true, ["Gas-Gas"] = true }
+local comboCount, comboLast = 0, 0
+
+local function validEnemy(target)
+    if not target or not target.Parent then
+        return false
+    end
+    if not target:IsDescendantOf(Enemies) then
+        return false
+    end
+    if target:GetAttribute("IsBoat") then
+        return false
+    end
+    local humanoid = target:FindFirstChildOfClass("Humanoid")
+    if not humanoid or humanoid.Health <= 0 then
+        return false
+    end
+    local rootPart = target:FindFirstChild("HumanoidRootPart") or target.PrimaryPart
+    if not rootPart then
+        return false
+    end
+    return true, humanoid, rootPart
+end
+
+-- fruit thường: bắn xuống đất
+local function fireDown(tool)
+    local remote = tool:FindFirstChild("LeftClickRemote")
+    if not remote then
+        return
+    end
+    pcall(function()
+        remote:FireServer(Vector3.new(0.01, -500, 0.01), 1, true)
+    end)
+end
+
+-- Blade-Blade: bắn theo hướng từng enemy trong range, combo 1..5
+local function fireBlade(tool)
+    local remote = tool:FindFirstChild("LeftClickRemote")
+    if not remote then
+        return
+    end
+    if tick() - comboLast > 0.65 then
+        comboCount = 0
+    end
+    comboCount = comboCount >= 5 and 1 or comboCount + 1
+    comboLast = tick()
+    local root = getRoot()
+    if not root then
+        return
+    end
+    for _, item in ipairs(Enemies:GetChildren()) do
+        local ok, _, rootPart = validEnemy(item)
+        if ok and (rootPart.Position - root.Position).Magnitude <= Config.Range then
+            local unit = (rootPart.Position - root.Position).Unit
+            pcall(function()
+                remote:FireServer(unit, comboCount)
+            end)
+        end
+    end
+end
+
+-- Gas-Gas: quét target gần nhất, bắn luân phiên
+local GAS_RANGE = 100
+local GAS_MAX_TARGETS = 6
+local gasParts, gasHumanoids, gasScanned, gasIndex = {}, {}, 0, 0
+local gasActive = false
+
+local function gasScan()
+    if tick() - gasScanned < 0.1 then
+        return
+    end
+    gasScanned = tick()
+    table.clear(gasParts)
+    table.clear(gasHumanoids)
+    local root = getRoot()
+    if not root then
+        return
+    end
+    local origin = root.Position
+    local found = {}
+    for _, item in ipairs(Enemies:GetChildren()) do
+        local ok, humanoid, rootPart = validEnemy(item)
+        if ok then
+            local distance = (rootPart.Position - origin).Magnitude
+            if distance <= GAS_RANGE then
+                found[#found + 1] = { part = rootPart, humanoid = humanoid, distance = distance }
+            end
+        end
+    end
+    table.sort(found, function(a, b)
+        return a.distance < b.distance
+    end)
+    for i = 1, math.min(#found, GAS_MAX_TARGETS) do
+        gasParts[i] = found[i].part
+        gasHumanoids[i] = found[i].humanoid
+    end
+end
+
+local function fireGas(tool)
+    local remote = tool:FindFirstChild("LeftClickRemote")
+    local root = getRoot()
+    if not remote or not root then
+        return
+    end
+    gasScan()
+    local total = #gasParts
+    if total > 0 then
+        local origin = root.Position
+        for _ = 1, total do
+            gasIndex = gasIndex % total + 1
+            local part = gasParts[gasIndex]
+            if part.Parent and gasHumanoids[gasIndex].Health > 0 then
+                local offset = part.Position - origin
+                if offset.Magnitude > 0.01 and offset.Magnitude <= GAS_RANGE then
+                    remote:FireServer(offset.Unit, 1)
+                    return
+                end
+            end
+        end
+    end
+    remote:FireServer(Vector3.new(0.01, -500, 0.01), 1, true)
+end
+
+local function fireFruit(tool)
+    if tool.Name == "Gas-Gas" then
+        gasActive = true
+        fireGas(tool)
+    elseif MULTI_HIT[tool.Name] then
+        -- fruit phụ: bắn 1 hit/enemy, không combo
+        local remote = tool:FindFirstChild("LeftClickRemote")
+        local root = getRoot()
+        if remote and root then
+            for _, item in ipairs(Enemies:GetChildren()) do
+                local ok, _, rootPart = validEnemy(item)
+                if ok and (rootPart.Position - root.Position).Magnitude <= Config.Range then
+                    local unit = (rootPart.Position - root.Position).Unit
+                    pcall(function()
+                        remote:FireServer(unit, 1)
+                    end)
+                end
+            end
+        end
+    else
+        fireDown(tool)
+    end
+end
+
+-- Double Attack: fruit KHÔNG cần cầm tay, lấy từ Backpack
+local function fruitAttack()
+    local character = LP.Character
+    local tool = character and character:FindFirstChildOfClass("Tool")
+    if tool and tool:GetAttribute("ServerState") ~= nil then
+        return
+    end
+    if not tool or tool.ToolTip ~= "Blox Fruit" then
+        tool = nil
+        for _, item in ipairs(LP.Backpack:GetChildren()) do
+            if item:IsA("Tool") and item.ToolTip == "Blox Fruit" and item:FindFirstChild("LeftClickRemote") then
+                tool = item
+                break
+            end
+        end
+    end
+    if not tool or not tool:FindFirstChild("LeftClickRemote") then
+        return
+    end
+    if not getRoot() then
+        return
+    end
+
+    -- fruit thứ 2 (tùy chọn)
+    if Config.SecondFruit then
+        for _, item in ipairs(LP.Backpack:GetChildren()) do
+            if item:IsA("Tool") and item.ToolTip == "Blox Fruit" and item ~= tool and item:FindFirstChild("LeftClickRemote") then
+                fireFruit(item)
+                break
+            end
+        end
+    end
+
+    gasActive = tool.Name == "Gas-Gas"
+    if gasActive then
+        fireGas(tool)
+    elseif MULTI_HIT[tool.Name] then
+        fireBlade(tool)
+    else
+        fireDown(tool)
+    end
+end
+
+
+	local auraRunning = false
+	local auraToken = 0
+	local function stopAuraFruit()
+		auraToken = auraToken + 1
+		auraRunning = false
+	end
+	local function startAuraFruit()
+		stopAuraFruit()
+		auraRunning = true
+		local myToken = auraToken
+		task.spawn(function()
+			while auraRunning and auraToken == myToken and Settings["Aura T-rex"] do
+				-- Tạm nhường lượt khi tính năng farm khác đang dùng M1 fruit
+				if tick() - (getgenv().__FruitFarmAt or 0) >= 0.6 then
+					pcall(fruitAttack)
+				end
+				task.wait(gasActive and 0.03 or 0.05)
+			end
+		end)
+	end
+
+	SettingFarmMainSection.CreateToggle(
+		{ Title = "Aura Fruit", Desc = "Fruit attack: tự động dùng LeftClickRemote, hỗ trợ Blade-Blade và Gas-Gas", Default = Settings["Aura T-rex"] or false },
+		function(I)
+			SaveSettings("Aura T-rex", I)
+			if I then
+				startAuraFruit()
+			else
+				stopAuraFruit()
+			end
+		end
+	)
+	if Settings["Aura T-rex"] then
+		startAuraFruit()
+	end
+end
 SettingFarmMainSection.CreateToggle(
 	{ Title = "Kill Aura With DragonStorm", Desc = nil, Default = Settings["Kill Aura With DragonStorm"] or false },
 	function(I)
@@ -18559,6 +19281,41 @@ SettingAutoFarmSection.CreateDropdown(
 		SaveSettings("Select Method Farm", o)
 	end
 )
+-- Su dung x2 EXP (Bones): Sea 3, level >= 2025. Bones < 50 -> farm Bones; du 50 -> Death King "Random Surprise"
+-- (50 Bones, co the ra 10 phut x2 EXP; game gioi han 10 lan / 2 gio). Phan thuong ngau nhien, khong chac ra x2 EXP.
+do
+	local function lv()
+		local ok, v = pcall(function()
+			return game.Players.LocalPlayer.Data.Level.Value
+		end)
+		return ok and tonumber(v) or 0
+	end
+	SettingAutoFarmSection.CreateToggle({ Title = "Su dung x2 EXP (Bones)", Default = false }, function(v)
+		getgenv().RyzenBoneX2 = v and true or false
+	end)
+	task.spawn(function()
+		local CommF = game:GetService("ReplicatedStorage"):WaitForChild("Remotes"):WaitForChild("CommF_")
+		local nextRoll = 0
+		while task.wait(5) do
+			if getgenv().RyzenBoneX2 and lv() >= 2025 then
+				local okN, n = pcall(function()
+					return CommF:InvokeServer("Bones", "Check")
+				end)
+				n = okN and tonumber(n) or nil
+				if n and n >= 50 then
+					if os.clock() >= nextRoll then
+						pcall(function()
+							CommF:InvokeServer("Bones", "Buy", 1, 1)
+						end)
+						nextRoll = os.clock() + 20
+					end
+				elseif n and Settings["Select Method Farm"] ~= "Farm Bones" then
+					SaveSettings("Select Method Farm", "Farm Bones")
+				end
+			end
+		end
+	end)
+end
 SettingAutoFarmSection.CreateSlider(
 	{
 		Title = "Distance Farm Aura",
@@ -18839,7 +19596,7 @@ end
 TakeQuestLevel = function()
 	local V = B(t.Data.Level.Value)
 	if getgenv().DebugFarmLevel then
-		print(("[TakeQuestLevel] Level=%s Found=%s Pos=%s Mob=%s QuestName=%s"):format(
+		WBug(("[TakeQuestLevel] Level=%s Found=%s Pos=%s Mob=%s QuestName=%s"):format(
 			tostring(t.Data.Level.Value),
 			tostring(V ~= nil),
 			tostring(V and V.Pos),
@@ -18952,6 +19709,24 @@ function TeleportSpawnMob(V)
 end
 function QuestBoneAndkatakuri(V, H)
 	local B = getgenv().questpoint[V]
+	-- Lay vi tri NPC theo dung ten quest (InternalQuestName) thay vi ghep theo level: tranh bay nham sang NPC o dao khac
+	do
+		local okN, exact = pcall(function()
+			for _, r in next, Z.Data.NPCList, nil do
+				if r.InternalQuestName == V and r.Position then
+					return CFrame.new(r.Position)
+				end
+			end
+		end)
+		if okN and exact then
+			if B and (B.Position - exact.Position).Magnitude > 50 and tick() - (getgenv().__QPWarn or 0) > 30 then
+				getgenv().__QPWarn = tick()
+				WBug(("[Ryzen Hub quest] %s: vi tri ghep theo level lech %d stud so voi NPC that, dung NPC that"):format(V, (B.Position - exact.Position).Magnitude))
+			end
+			B = exact
+			getgenv().questpoint[V] = exact
+		end
+	end
 	if not B then
 		CFrameQuest()
 		task.wait(1.5)
@@ -18972,6 +19747,12 @@ function QuestBoneAndkatakuri(V, H)
 			task.wait(0.5)
 		end
 	else
+		if tick() - (getgenv().__QPLogAt or 0) > 20 then
+			getgenv().__QPLogAt = tick()
+			WBug(("[Ryzen Hub quest] di nhan %s: NPC=(%d,%d,%d) nguoi choi=(%d,%d,%d)"):format(
+				V, B.Position.X, B.Position.Y, B.Position.Z, C.Position.X, C.Position.Y, C.Position.Z
+			))
+		end
 		toTarget(B * CFrame.new(0, 4, 2), true)
 	end
 end
@@ -19473,7 +20254,7 @@ function FarmMethod()
 	end
 	f = V or (GetNameDoubleQuest()) or (GetLevelQuestMob and GetLevelQuestMob()) or ""
 	if getgenv().DebugFarmLevel then
-		print(("[FarmMethod] HasQuest=%s f=%s"):format(tostring(HasQuest()), tostring(f)))
+		WBug(("[FarmMethod] HasQuest=%s f=%s"):format(tostring(HasQuest()), tostring(f)))
 	end
 	if not HasQuest() and typeof(f) == "string" then
 		TakeQuestLevel()
@@ -22488,6 +23269,29 @@ DarkBladeSection.CreateToggle({ Title = "Auto Dark Blade V3", Desc = "Sea 2", De
 	end)
 end)
 FarmObservationSection = FarmotherMain.CreateSection("Farm Observation")
+KenLevelLabel = FarmObservationSection.CreateLabel({ Title = "Ken Level : ..." })
+_G.__KenLevelToken = (_G.__KenLevelToken or 0) + 1
+local __kenToken = _G.__KenLevelToken
+task.spawn(function()
+	while _G.__KenLevelToken == __kenToken do
+		local ok, result = pcall(function()
+			return game:GetService("ReplicatedStorage").Remotes.CommF_:InvokeServer("KenTalk", "Status")
+		end)
+		local num
+		if ok then
+			if type(result) == "number" then
+				num = result
+			else
+				local str = tostring(result)
+				num = tonumber(str:match("^%s*(%d+)") or str:match("(%d+)"))
+			end
+		end
+		pcall(function()
+			KenLevelLabel.SetText("Ken Level : " .. (num and tostring(num) or "N/A"))
+		end)
+		task.wait(2.5)
+	end
+end)
 function FarmObservation()
 	local y = game.PlaceId == getgenv().CheckPlaceId2 and "Marine Captain" or "Marine Commodore"
 	local P = DetectMob(y)
@@ -23134,7 +23938,7 @@ ESPSection.CreateToggle({ Title = "ESP Fruit", Desc = nil, Default = Settings["E
 			while Settings["ESP Fruit"] do
 				local ok, res = pcall(EspFruit)
 				if not ok then
-					print(res)
+					WBug(res)
 				end
 				-- khong con trai moi thi quet thua ra, khong duyet workspace 30 lan/giay
 				task.wait((not ok or res == false) and 0.25 or 0.03)
@@ -23238,6 +24042,28 @@ function BringMobRaid(b)
 		l = b.HumanoidRootPart.CFrame
 		DeleteIgnoredMob()
 	end
+	-- Raid: moi 5 giay gom lai TOAN BO quai con song quanh diem gom (ke ca quai vua hoi sinh), khong phu thuoc nhip gom theo muc tieu
+	if
+		l
+		and b
+		and tick() - (getgenv().WRaidSweep or 0) >= (Settings["Bring Mob Interval"] or 5)
+		and (t.Character.HumanoidRootPart.Position - b.HumanoidRootPart.Position).Magnitude <= 50
+		and (isnetworkowner2(t.Character.HumanoidRootPart))
+	then
+		getgenv().WRaidSweep = tick()
+		for _, y in ipairs(game:GetService("Workspace").Enemies:GetChildren()) do
+			if
+				y ~= b
+				and not y:FindFirstChild("Ignored")
+				and (IsMobAlive(y))
+				and (isnetworkowner2(y.HumanoidRootPart))
+				and (y.HumanoidRootPart.Position - l.Position).Magnitude <= 350
+			then
+				sizepart(y)
+				y.HumanoidRootPart.CFrame = l * CFrame.new(math.random(-3, 3), math.random(0, 2), math.random(-3, 3))
+			end
+		end
+	end
 	if DaBringMob then
 		delay(0.1, function()
 			getgenv().DaBringMob = false
@@ -23319,6 +24145,20 @@ getgenv().CheckIsplayingRaid = function()
 	end
 end
 getgenv().buychip = true
+function IsRaidKillAuraActive()
+	if not Settings["Kill Aura Raid"] then
+		return false
+	end
+	if not (Settings["Auto Raid"] or Settings["Auto Multi Raid"]) then
+		return false
+	end
+	local ok, res = pcall(function()
+		local isl = GetLastRaidIsland()
+		local n = isl and tonumber((isl.Name:gsub("Island ", "")))
+		return n ~= nil and n >= 4
+	end)
+	return ok and res or false
+end
 RaidsSection.CreateToggle({ Title = "Auto Raid", Desc = nil, Default = Settings["Auto Raid"] or false }, function(b)
 	if b then
 		spawn(function()
@@ -23332,7 +24172,7 @@ RaidsSection.CreateToggle({ Title = "Auto Raid", Desc = nil, Default = Settings[
 						).Map["Boat Castle"].RaidSummon2.Button
 							:FindFirstChild("Main"))
 						else return l end end)()
-					print("cc")
+					WBug("cc")
 					if not t.PlayerGui.Main.TopHUDList.RaidTimer.Visible and not CheckInRaid() then
 						if getgenv().TickTeleCastle and tick() - getgenv().TickTeleCastle < 5 then
 							return
@@ -23442,6 +24282,35 @@ RaidsSection.CreateToggle({ Title = "Auto Raid", Desc = nil, Default = Settings[
 	end
 	SaveSettings("Auto Raid", b)
 end)
+RaidsSection.CreateToggle(
+	{ Title = "Kill Aura Raid", Desc = "Island 4-5: kill any mob within 300 studs while farming (needs Auto Raid / Auto Multi Raid)", Default = Settings["Kill Aura Raid"] or false },
+	function(b)
+		if b and not (Settings["Auto Raid"] or Settings["Auto Multi Raid"]) then
+			A.CreateNoti({ Title = "Ryzen Hub", Desc = "Turn On Auto Raid Plz", ShowTime = 5 })
+		end
+		SaveSettings("Kill Aura Raid", b)
+		if b and not getgenv().__KillAuraRaidRunning then
+			getgenv().__KillAuraRaidRunning = true
+			spawn(function()
+				while Settings["Kill Aura Raid"] and task.wait(0.1) do
+					pcall(function()
+						if not IsRaidKillAuraActive() then
+							return
+						end
+						for _, mob in ipairs(game.Workspace.Enemies:GetChildren()) do
+							local hrp = mob:FindFirstChild("HumanoidRootPart")
+							local hum = mob:FindFirstChild("Humanoid")
+							if hrp and hum and IsMobAlive(mob) and t:DistanceFromCharacter(hrp.Position) <= 300 then
+								hum:ChangeState(Enum.HumanoidStateType.Dead)
+							end
+						end
+					end)
+				end
+				getgenv().__KillAuraRaidRunning = false
+			end)
+		end
+	end
+)
 RaidsSection.CreateToggle(
 	{ Title = "Hop Sever Raid", Desc = nil, Default = Settings["Hop Sever Raid"] or false },
 	function(b)
@@ -23695,7 +24564,7 @@ local function b()
 		})
 	end)
 	if getgenv().DebugGacha then
-		print("[Gacha] Purchase ok=", ok, "res=", typeof(res), tostring(res))
+		WBug("[Gacha] Purchase ok=", ok, "res=", typeof(res), tostring(res))
 	end
 	return ok and res ~= nil and res ~= false
 end
@@ -24070,7 +24939,7 @@ function AutoPickDungeonCard()
 		end
 	end
 	if y then
-		print("AUTO PICK (PRIORITY INDEX):", l)
+		WBug("AUTO PICK (PRIORITY INDEX):", l)
 		for l, l in pairs(getconnections(y.Activated)) do
 			l.Function()
 		end
@@ -24078,7 +24947,7 @@ function AutoPickDungeonCard()
 	end
 	if #E > 0 then
 		b = E[math.random(1, #E)]
-		print("AUTO PICK (RANDOM)")
+		WBug("AUTO PICK (RANDOM)")
 		for E, E in pairs(getconnections(b.Activated)) do
 			E.Function()
 		end
@@ -24198,7 +25067,7 @@ DungeonSection.CreateToggle(
 					end
 				end)
 				if b then
-					warn("[Auto Dungeon Error]:", b)
+					WBug("[Auto Dungeon Error]:", b)
 				end
 			end
 		end)
@@ -24218,7 +25087,7 @@ DungeonSection.CreateToggle(
 					AutoPickDungeonCard()
 				end)
 				if b then
-					warn("[Auto Pick Card Dungeon Error]:", b)
+					WBug("[Auto Pick Card Dungeon Error]:", b)
 				end
 			end
 		end)
@@ -25108,6 +25977,27 @@ function AutoSeabeast()
 	end
 end
 FarmingSeaEventSection = SeaEventTab.CreateSection("Farming")
+-- Auto Press W (lay tu Rizer): giu phim W khi dang ngoi tren thuyen
+FarmingSeaEventSection.CreateToggle({ Title = "Auto Press W", Desc = "Dang ngoi tren thuyen thi giu phim W", Default = Settings["Auto Press W"] or false }, function(v)
+	SaveSettings("Auto Press W", v)
+	if not v then
+		pcall(function()
+			game:GetService("VirtualInputManager"):SendKeyEvent(false, "W", false, game)
+		end)
+		return
+	end
+	task.spawn(function()
+		while Settings["Auto Press W"] do
+			pcall(function()
+				local hum = t.Character and t.Character:FindFirstChildOfClass("Humanoid")
+				if hum and hum.Sit then
+					game:GetService("VirtualInputManager"):SendKeyEvent(true, "W", false, game)
+				end
+			end)
+			task.wait(0.2)
+		end
+	end)
+end)
 local b = FarmingSeaEventSection.CreateDropdown(
 	{
 		Title = "Select Friend",
@@ -25163,7 +26053,7 @@ FarmingSeaEventSection.CreateToggle(
 						AutoSeabeast()
 					end)
 					if not P and Y then
-						print(Y)
+						WBug(Y)
 					end
 				end
 			end)
@@ -26054,6 +26944,32 @@ function MultiSegmentLeviathan(s, g)
 	end
 end
 getgenv().CFrameLeviathan = CFrame.new(0, 142, 0)
+-- Dragonstorm cho Leviathan (lay tu hiyt): cam Dragonstorm, ban bang SpamGunDragonStorm vao hitbox khi trong tam
+getgenv().UseDragonstormLeviathan = function(part)
+	if not part or not part.Parent or not getgenv().SpamGunDragonStorm then
+		return false
+	end
+	local char = t.Character
+	if not char then
+		return false
+	end
+	if not char:FindFirstChild("Dragonstorm") then
+		if t.Backpack:FindFirstChild("Dragonstorm") then
+			equiptool("Dragonstorm")
+		elseif tick() - (getgenv().__DSLevLoadTick or 0) > 3 then
+			getgenv().__DSLevLoadTick = tick()
+			pcall(function()
+				game:GetService("ReplicatedStorage").Remotes.CommF_:InvokeServer("LoadItem", "Dragonstorm")
+			end)
+		end
+		return false
+	end
+	if t:DistanceFromCharacter(part.Position) > (getgenv().ShootGunRange or 500) then
+		return false
+	end
+	getgenv().SpamGunDragonStorm(part)
+	return true
+end
 function AutoAttackLeviathan()
 	local s = MultiSegmentLeviathan(game.workspace.SeaBeasts, 2)
 		or (MultiSegmentLeviathan(game.workspace.SeaBeasts, 3))
@@ -26084,7 +27000,9 @@ function AutoAttackLeviathan()
 						toTarget((CFrame.new(s.HumanoidRootPart.Position.X, 142, s.HumanoidRootPart.Position.Z)))
 					end)
 				end
-				if Settings["Use Click M1 Fruit Leviathan"] then
+				if Settings["Use M1 Dragonstorm Leviathan"] then
+					getgenv().UseDragonstormLeviathan(s.Hitbox11)
+				elseif Settings["Use Click M1 Fruit Leviathan"] then
 					equiptool(NameWeapon("Blox Fruit"))
 					local b = NameWeapon("Blox Fruit")
 					if t.Character:FindFirstChild(b) and (t.Character[b]:FindFirstChild("LeftClickRemote")) then
@@ -26125,7 +27043,9 @@ function AutoAttackLeviathan()
 					toTarget((CFrame.new(b.HumanoidRootPart.Position.X, 142, b.HumanoidRootPart.Position.Z)))
 				end)
 			end
-			if Settings["Use Click M1 Fruit Leviathan"] then
+			if Settings["Use M1 Dragonstorm Leviathan"] then
+				getgenv().UseDragonstormLeviathan(b.Hitbox11)
+			elseif Settings["Use Click M1 Fruit Leviathan"] then
 				equiptool(NameWeapon("Blox Fruit"))
 				local X = NameWeapon("Blox Fruit")
 				if t.Character:FindFirstChild(X) and (t.Character[X]:FindFirstChild("LeftClickRemote")) then
@@ -26253,6 +27173,12 @@ LeviathanEventSection.CreateToggle(
 			end)
 		end
 		SaveSettings("Auto Attack Leviathan", b)
+	end
+)
+LeviathanEventSection.CreateToggle(
+	{ Title = "Use M1 Dragonstorm Leviathan", Desc = nil, Default = Settings["Use M1 Dragonstorm Leviathan"] or false },
+	function(b)
+		SaveSettings("Use M1 Dragonstorm Leviathan", b)
 	end
 )
 LeviathanEventSection.CreateToggle(
@@ -26459,7 +27385,7 @@ LeviathanEventSection.CreateToggle(
 			spawn(function()
 				local s, X = pcall(DriveBoatToTiki)
 				if not s then
-					warn("L\225\187\151i khi ch\225\186\161y DriveBoatToTiki:", X)
+					WBug("L\225\187\151i khi ch\225\186\161y DriveBoatToTiki:", X)
 				end
 			end)
 		end
@@ -26474,7 +27400,7 @@ LeviathanEventSection.CreateToggle(
 			spawn(function()
 				local s, X = pcall(DriveBoatToHydra)
 				if not s then
-					warn("L\225\187\151i khi ch\225\186\161y DriveBoatToHydra:", X)
+					WBug("L\225\187\151i khi ch\225\186\161y DriveBoatToHydra:", X)
 				end
 			end)
 		end
@@ -28185,6 +29111,11 @@ function UpgradeRaceV2AndV3()
 		return
 	end
 	if m == " V1" then
+		if t.Data.Level.Value < 850 then
+			A.CreateNoti({ Title = "Ryzen Hub", Desc = "Race V2 can Level >= 850", ShowTime = 5 })
+			wait(5)
+			return
+		end
 		if t.Data.Beli.Value < 500000 then
 			A.CreateNoti({ Title = "Ryzen Hub", Desc = "Beli >= 500k", ShowTime = 5 })
 			wait(5)
@@ -28193,10 +29124,40 @@ function UpgradeRaceV2AndV3()
 		if game.ReplicatedStorage.Remotes.CommF_:InvokeServer("Alchemist", "1") == 0 then
 			game.ReplicatedStorage.Remotes.CommF_:InvokeServer("Alchemist", "2")
 		elseif game.ReplicatedStorage.Remotes.CommF_:InvokeServer("Alchemist", "1") == 1 then
-			if not DetectItemPlr("Flower 1") then
-				toTarget(game:GetService("Workspace").Flower1.CFrame)
-			elseif not DetectItemPlr("Flower 2") then
-				toTarget(game:GetService("Workspace").Flower2.CFrame)
+			-- Wiki: Hoa 1 (xanh) chi spawn ban dem, Hoa 2 (do) chi ban ngay, Hoa 3 (vang) roi tu quai Sea 2. Mat hoa neu roi server hoac chet.
+			local wsp = game:GetService("Workspace")
+			local fl1, fl2 = wsp:FindFirstChild("Flower1"), wsp:FindFirstChild("Flower2")
+			local function flowerCF(f)
+				return f:IsA("BasePart") and f.CFrame or f:GetPivot()
+			end
+			local have1, have2 = DetectItemPlr("Flower 1"), DetectItemPlr("Flower 2")
+			-- Dong ho nhat hoa: cung 1 muc tieu qua lau ma chua nhat duoc -> doi server (chi khi chua giu Hoa 1/2, vi roi server la mat hoa)
+			local function flowerStuck(key, limit)
+				local st = getgenv().WFlowerT
+				if not st or st.k ~= key then
+					getgenv().WFlowerT = { k = key, t = tick() }
+					return false
+				end
+				local hopOn = getgenv().RyzenFlowerHopOn
+				if hopOn == nil then
+					hopOn = Settings["Flower Hop On"] ~= false
+				end
+				if hopOn and tick() - st.t >= limit and not have1 and not have2 then
+					getgenv().WFlowerT = nil
+					WHopOnce("Race V2: khong nhat duoc " .. key .. " o server nay")
+					return true
+				end
+				return false
+			end
+			local flowerLimit = tonumber(getgenv().RyzenFlowerHopSec) or Settings["Flower Hop Seconds"] or 40
+			if not have1 and fl1 then
+				if not flowerStuck("Flower1", flowerLimit) then
+					toTarget(flowerCF(fl1))
+				end
+			elseif not have2 and fl2 then
+				if not flowerStuck("Flower2", flowerLimit) then
+					toTarget(flowerCF(fl2))
+				end
 			elseif not DetectItemPlr("Flower 3") then
 				local l = DetectMob("Swan Pirate")
 				if not l then
@@ -28246,11 +29207,19 @@ function UpgradeRaceV2AndV3()
 						end
 					until not IsMobAlive(l) or not Settings["Auto Upgrade Race V2-V3"]
 				end
+			else
+				A.CreateNoti({
+					Title = "Ryzen Hub",
+					Desc = (not have1) and "Cho ban dem de co Hoa Xanh" or "Cho ban ngay de co Hoa Do",
+					ShowTime = 5,
+				})
+				flowerStuck("wait" .. ((not have1) and "1" or "2"), flowerLimit * 3)
+				wait(5)
 			end
 		elseif game.ReplicatedStorage.Remotes.CommF_:InvokeServer("Alchemist", "1") == 2 then
 			if
 				(CFrame.new(-2777.6001, 72.9661407, -3571.42285).Position - t.Character.HumanoidRootPart.Position).Magnitude
-				< 8
+				>= 8
 			then
 				toTarget(CFrame.new(-2777.6001, 72.9661407, -3571.42285))
 			else
@@ -28277,6 +29246,7 @@ function UpgradeRaceV2AndV3()
 			local m = not table.find(BlBossHuman, "Jeremy") and (CheckNameBoss("Jeremy"))
 				or not table.find(BlBossHuman, "Orbitus") and (CheckNameBoss("Orbitus"))
 				or not table.find(BlBossHuman, "Diamond") and (CheckNameBoss("Diamond"))
+				or not table.find(BlBossHuman, "Fajita") and (CheckNameBoss("Fajita"))
 			if m then
 				local S = CheckNameBoss(m.Name)
 				if S then
@@ -28451,6 +29421,379 @@ RaceNormalSection.CreateToggle(
 		SaveSettings("Auto Get Cyborg Hop Collect Chest", l)
 	end
 )
+-- Doi server mot lan (chong goi trung), dung chung cho Fully Cyborg va Hop Key/Chen Thanh
+function WHopOnce(why)
+	if WHopBusy and tick() - WHopBusy < 60 then
+		return
+	end
+	WHopBusy = tick()
+	WBug("[Ryzen Hub hop] " .. tostring(why))
+	pcall(WScanLog, "hop", why)
+	spawn(function()
+		local ok, e = pcall(HopServer)
+		if not ok then
+			WLogError(e)
+		end
+	end)
+end
+-- Moc spawn Fist of Darkness / God's Chalice: moi 4 gio theo dong ho server (cung cong thuc voi nhan "Next Time Spawn")
+function WKeyChaliceSince()
+	local loc = GetOldestLocation()
+	local tin = loc and loc:GetAttribute("TimeIn")
+	if not tin then
+		return nil
+	end
+	return (tick() - 25200 - tin) % 14400
+end
+function WCollectChestOnce()
+	local c = GetNearestChest()
+	if not c then
+		local pth = PathFindChest()
+		if pth then
+			toTarget(pth.Part.CFrame)
+			if (pth.Part.Position - t.Character.HumanoidRootPart.Position).Magnitude <= 100 or GetNearestChest() then
+				Instance.new("IntValue", pth).Name = "Ignored"
+			end
+			return true
+		end
+		return false
+	end
+	local t0, near = tick(), nil
+	repeat
+		task.wait()
+		if (t.Character.HumanoidRootPart.Position - c:GetPivot().Position).Magnitude <= 5 then
+			near = near or tick()
+			if tick() - near >= 5 then
+				Instance.new("IntValue", c).Name = "Ignored"
+			end
+			game:GetService("VirtualInputManager"):SendKeyEvent(true, "Space", false, game)
+			wait()
+			game:GetService("VirtualInputManager"):SendKeyEvent(false, "Space", false, game)
+			TweenManager.CancelCurrent()
+		end
+		toTarget(c:GetPivot(), true)
+	until not c.Parent
+		or c:GetAttribute("IsDisabled")
+		or c:FindFirstChild("Ignored")
+		or not c:FindFirstChild("TouchInterest")
+		or tick() - t0 > 20
+		or not Settings["Hop Key Chen Thanh"]
+	return true
+end
+-- Danh sach server co Fist of Darkness (Sea 2) / God's Chalice (Sea 3) tu realkidapi.online (chi lay phan hop nay cua RealKid)
+function WRealKidServers(target, placeId)
+	local HS = game:GetService("HttpService")
+	local url = "https://realkidapi.online/api.php?placeId=" .. tostring(placeId) .. "&target=" .. HS:UrlEncode(target)
+	local body
+	local ok = pcall(function()
+		local req = request or http_request or (syn and syn.request)
+		if req then
+			local r = req({ Url = url, Method = "GET" })
+			body = type(r) == "table" and r.Body or r
+		else
+			body = game:HttpGet(url)
+		end
+	end)
+	if not ok or type(body) ~= "string" then
+		return {}
+	end
+	local ok2, dec = pcall(HS.JSONDecode, HS, body)
+	if not ok2 or type(dec) ~= "table" then
+		return {}
+	end
+	table.sort(dec, function(a, b)
+		return (type(a) == "table" and tonumber(a.updated_at) or 0) > (type(b) == "table" and tonumber(b.updated_at) or 0)
+	end)
+	return dec
+end
+-- Tra ve: nil = khong dung duoc API (thieu ham giai ma / sai sea), "here" = server hien tai nam trong danh sach,
+-- "hopped" = da gui lenh teleport, "none" = API khong co server dung duoc
+local WGuid = "^%x%x%x%x%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%x%x%x%x%x%x%x%x$"
+function WApiHop()
+	local dec = getgenv().RealKidDecodeJobId
+	if type(dec) ~= "function" then
+		if not WApiWarned then
+			WApiWarned = true
+			WBug("[Ryzen Hub hop] chua co getgenv().RealKidDecodeJobId nen chua dung duoc API RealKid; dang dung dong ho server")
+		end
+		return nil
+	end
+	local target, pid
+	if game.PlaceId == getgenv().CheckPlaceId2 then
+		target, pid = "Fist of Darkness", 4442272183
+	elseif game.PlaceId == 7449423635 or game.PlaceId == 100117331123089 then
+		target, pid = "God's Chalice", 7449423635
+	else
+		return nil
+	end
+	WKeyTried = WKeyTried or {}
+	local inHere, pick = false, nil
+	for _, e in ipairs(WRealKidServers(target, pid)) do
+		if type(e) == "table" and type(e.jobId) == "string" then
+			local ok, real = pcall(dec, e.jobId)
+			if ok and type(real) == "string" and real:match(WGuid) then
+				if real == game.JobId then
+					inHere = true
+				elseif not WKeyTried[real] and not pick then
+					pick = real
+				end
+			end
+		end
+	end
+	if inHere then
+		return "here"
+	end
+	if pick then
+		WKeyTried[pick] = true
+		WHopBusy = tick()
+		WBug("[Ryzen Hub hop] RealKid API -> " .. target .. " | " .. pick)
+		pcall(function()
+			game:GetService("ReplicatedStorage").__ServerBrowser:InvokeServer("teleport", pick)
+		end)
+		return "hopped"
+	end
+	WKeyTried = {}
+	return "none"
+end
+WKeyHopTok = 0
+function WKeyHopStart()
+	WKeyHopTok = WKeyHopTok + 1
+	local my = WKeyHopTok
+	task.spawn(function()
+		local empty = 0
+		while Settings["Hop Key Chen Thanh"] and WKeyHopTok == my do
+			local ok, err = pcall(function()
+				if DetectItemPlr("Fist of Darkness") or DetectItemPlr("God's Chalice") then
+					return
+				end
+				local api = WApiHop()
+				if api == "here" then
+					if WCollectChestOnce() then
+						empty = 0
+					else
+						empty = empty + 1
+						if empty >= 3 then
+							empty = 0
+							WKeyTried = WKeyTried or {}
+							WKeyTried[game.JobId] = true
+							WHopOnce("Hop Key/Chen Thanh: server API da het ruong")
+						end
+					end
+					return
+				elseif api == "hopped" then
+					task.wait(8)
+					return
+				end
+				local since = WKeyChaliceSince()
+				if not since then
+					return
+				end
+				-- cua so: 15 phut sau moc spawn (hoac 2 phut truoc moc) thi o lai nhat ruong; ngoai cua so thi doi server
+				local win = (Settings["Key Window Min"] or 60) * 60
+				if since <= win or since >= 14280 then
+					if WCollectChestOnce() then
+						empty = 0
+					else
+						empty = empty + 1
+						if empty >= 3 then
+							empty = 0
+							WHopOnce("Hop Key/Chen Thanh: het ruong trong cua so")
+						end
+					end
+				else
+					WHopOnce("Hop Key/Chen Thanh: server khong o cua so spawn")
+				end
+			end)
+			if not ok then
+				WLogError(err)
+			end
+			task.wait(1)
+		end
+	end)
+end
+HopSecNew.CreateToggle(
+	{
+		Title = "Hop Key Chen Thanh",
+		Desc = "Doi server toi khi con trong cua so sau moc spawn Fist of Darkness / God's Chalice (4 gio/lan), roi nhat ruong",
+		Default = Settings["Hop Key Chen Thanh"] or false,
+	},
+	function(l)
+		SaveSettings("Hop Key Chen Thanh", l)
+		if l then
+			WKeyHopStart()
+		end
+	end
+)
+HopSecNew.CreateSlider(
+	{
+		Title = "Hop Key Chen Thanh: cua so (phut)",
+		Min = 5,
+		Max = 180,
+		Default = Settings["Key Window Min"] or 60,
+		Precise = true,
+	},
+	function(y)
+		SaveSettings("Key Window Min", y)
+	end
+)
+HopSecNew.CreateToggle(
+	{
+		Title = "Race V2: doi server khi nhat hoa that bai",
+		Desc = "Ap dung cho Auto Upgrade Race V2-V3 (buoc Alchemist). Khong doi server neu dang giu Hoa 1/2.",
+		Default = Settings["Flower Hop On"] ~= false,
+	},
+	function(v)
+		SaveSettings("Flower Hop On", v)
+	end
+)
+HopSecNew.CreateSlider(
+	{
+		Title = "Race V2: nhat hoa that bai thi doi server (giay)",
+		Min = 15,
+		Max = 180,
+		Default = Settings["Flower Hop Seconds"] or 40,
+		Precise = true,
+	},
+	function(y)
+		SaveSettings("Flower Hop Seconds", y)
+	end
+)
+RaceNormalSection.CreateButton({ Title = "Dump danh sach server (kiem tra truong du lieu)" }, function()
+	local ok, err = pcall(function()
+		local page = game:GetService("ReplicatedStorage").__ServerBrowser:InvokeServer(1)
+		local out, n = {}, 0
+		for id, info in pairs(page) do
+			n = n + 1
+			if n <= 3 then
+				local parts = {}
+				if type(info) == "table" then
+					for k, v in pairs(info) do
+						parts[#parts + 1] = tostring(k) .. "=" .. tostring(v)
+					end
+				else
+					parts[1] = tostring(info)
+				end
+				out[#out + 1] = tostring(id) .. " { " .. table.concat(parts, ", ") .. " }"
+			end
+		end
+		local text = "[Ryzen Hub hop] __ServerBrowser trang 1: " .. n .. " server\n" .. table.concat(out, "\n")
+		WBug(text)
+		pcall(function() if setclipboard then setclipboard(text) end end)
+	end)
+	if not ok then
+		WLogError(err)
+	end
+end)
+-- Bo quet an (khong co trong menu): ghi trang thai de can chinh script cho hop voi nguoi choi. Chi in ra console va ghi file W/scan.log tren may ban, khong gui di dau.
+function WScanHints(c)
+	local h = {}
+	if c.sea == nil then
+		h[#h + 1] = "khong phai Sea 1/2/3 cua Blox Fruits"
+	end
+	if c.fully and game.PlaceId ~= getgenv().CheckPlaceId2 then
+		h[#h + 1] = "Fully Cyborg chi chay o Sea 2"
+	end
+	if c.fully and not c.autocy then
+		h[#h + 1] = "Fully Cyborg can bat them Auto Get Cyborg"
+	end
+	if (c.fully or c.keyhop) and (c.weapon == nil or c.weapon == "") then
+		h[#h + 1] = "chua chon Select Weapon"
+	end
+	if c.chest_tag == 0 then
+		h[#h + 1] = "chua stream ruong nao (di chuyen toi diem spawn) hoac server het ruong"
+	elseif c.chest_free == 0 then
+		h[#h + 1] = "moi ruong deu bi danh dau Ignored/IsDisabled"
+	end
+	if c.chest_free and c.hop_at and c.chest_free < c.hop_at and c.fully then
+		h[#h + 1] = "Value Collect Chest to Hop (" .. tostring(c.hop_at) .. ") lon hon so ruong dang co (" .. tostring(c.chest_free) .. ")"
+	end
+	if c.keyhop and c.since_min ~= nil and c.since_min > (c.window_min or 60) then
+		h[#h + 1] = "server da qua cua so " .. tostring(c.window_min or 60) .. " phut sau moc spawn -> se hop"
+	end
+	if c.players and c.players >= 12 then
+		h[#h + 1] = "server day 12/12"
+	end
+	return h
+end
+function WScanSnapshot()
+	local c = {}
+	c.place = game.PlaceId
+	c.sea = (game.PlaceId == 2753915549 or game.PlaceId == 85211729168715) and 1
+		or (game.PlaceId == 4442272183 or game.PlaceId == 79091703265657) and 2
+		or (game.PlaceId == 7449423635 or game.PlaceId == 100117331123089) and 3
+		or nil
+	pcall(function()
+		c.lv = t.Data.Level.Value
+		c.race = t.Data.Race.Value
+		c.frag = t.Data.Fragments.Value
+	end)
+	local since = WKeyChaliceSince()
+	c.since_min = since and math.floor(since / 60) or nil
+	c.window_min = Settings["Key Window Min"] or 60
+	pcall(function()
+		local tagged = game:GetService("CollectionService"):GetTagged("_ChestTagged")
+		c.chest_tag = #tagged
+		local free = 0
+		for _, ch in ipairs(tagged) do
+			if not ch:GetAttribute("IsDisabled") and not ch:FindFirstChild("Ignored") then
+				free = free + 1
+			end
+		end
+		c.chest_free = free
+		local near = GetNearestChest()
+		c.chest_dist = near and math.floor(t:DistanceFromCharacter(near:GetPivot().Position)) or nil
+		local ign = 0
+		for _, sp in ipairs(workspace._WorldOrigin.PlayerSpawns.Pirates:GetChildren()) do
+			if sp:FindFirstChild("Ignored") then
+				ign = ign + 1
+			end
+		end
+		c.spawn_ignored = ign
+	end)
+	c.players = #game:GetService("Players"):GetPlayers()
+	c.fist = DetectItemPlr("Fist of Darkness") and true or false
+	c.chalice = DetectItemPlr("God's Chalice") and true or false
+	c.weapon = Settings["Select Weapon"]
+	c.hop_at = Settings["Value Collect Chest to Hop"] or 20
+	c.fully = Settings["Auto Get Fully Cyborg"] and true or false
+	c.autocy = Settings["Auto Get Cyborg"] and true or false
+	c.keyhop = Settings["Hop Key Chen Thanh"] and true or false
+	c.chests_done = g
+	return c
+end
+function WScanLog(tag, note)
+	local ok, err = pcall(function()
+		local c = WScanSnapshot()
+		local keys = {}
+		for k in pairs(c) do
+			keys[#keys + 1] = k
+		end
+		table.sort(keys)
+		local parts = { "[Ryzen Hub scan] " .. tostring(tag) }
+		for _, k in ipairs(keys) do
+			parts[#parts + 1] = k .. "=" .. tostring(c[k])
+		end
+		if note then
+			parts[#parts + 1] = "note=" .. tostring(note)
+		end
+		local hints = WScanHints(c)
+		if #hints > 0 then
+			parts[#parts + 1] = "goi_y=" .. table.concat(hints, "; ")
+		end
+		local line = table.concat(parts, " | ")
+		WBug(line)
+	end)
+	if not ok then
+		WLogError(err)
+	end
+end
+task.spawn(function()
+	while task.wait(10) do
+		if Settings["Auto Get Fully Cyborg"] or Settings["Hop Key Chen Thanh"] then
+			WScanLog("tick")
+		end
+	end
+end)
 function GetCyborg()
 	if game.ReplicatedStorage.Remotes.CommF_:InvokeServer("CyborgTrainer", "Check") == 2 then
 		A.CreateNoti({ Title = "Ryzen Hub", Desc = "Plz Turn Off", ShowTime = 5 })
@@ -28484,19 +29827,9 @@ function GetCyborg()
 	end
 	if Settings["Auto Get Fully Cyborg"] and not CheckNameBoss("Order") and not R then
 		if not DetectItemPlr("Fist of Darkness") then
-			if g >= 20 and Settings["Auto Get Cyborg Hop Collect Chest"] then
-				if not getgenv().DelayHop then
-					task.delay(5, function()
-						getgenv().DelayHop = true
-						spawn(function()
-							HopLessAll()
-						end)
-						spawn(function()
-							HopServer()
-						end)
-						getgenv().DelayHop = false
-					end)
-				end
+			if g >= (Settings["Value Collect Chest to Hop"] or 20) then
+				g = 0
+				WHopOnce("Fully Cyborg: da nhat du ruong")
 				return
 			end
 			local m = GetNearestChest()
@@ -28535,7 +29868,12 @@ function GetCyborg()
 						Instance.new("IntValue", g).Name = "Ignored"
 					end
 				else
-					print("delete")
+					WCyEmpty = (WCyEmpty or 0) + 1
+					if WCyEmpty >= 3 then
+						WCyEmpty = 0
+						WHopOnce("Fully Cyborg: het ruong")
+						return
+					end
 					for g, g in pairs(game:GetService("Workspace")._WorldOrigin.PlayerSpawns.Pirates:GetChildren()) do
 						if g:FindFirstChild("Ignored") then
 							g:FindFirstChild("Ignored"):Destroy()
@@ -29187,6 +30525,16 @@ KillTrialSection.CreateToggle(
 	end
 )
 KillTrialSection.CreateToggle(
+	{
+		Title = "Use Dragonstorm For Kill Player trial",
+		Desc = "Chi hoat dong khi bat Kill players When complete Trial. Dung Dragonstorm ban player trial, bay vong tron quanh target (lay tu hiyt).",
+		Default = Settings["Use Dragonstorm For Kill Player trial"] or false,
+	},
+	function(g)
+		SaveSettings("Use Dragonstorm For Kill Player trial", g)
+	end
+)
+KillTrialSection.CreateToggle(
 	{ Title = "Use Skill when Kill Player", Desc = nil, Default = Settings["Use Skill when Kill Player"] or false },
 	function(g)
 		SaveSettings("Use Skill when Kill Player", g)
@@ -29633,6 +30981,32 @@ spawn(function()
 						if g then
 							repeat
 								task.wait()
+								if Settings["Use Dragonstorm For Kill Player trial"] and getgenv().SpamGunDragonStorm then
+									pcall(function()
+										local char = t.Character
+										if char and not char:FindFirstChild("Dragonstorm") then
+											if t.Backpack:FindFirstChild("Dragonstorm") then
+												equiptool("Dragonstorm")
+											elseif tick() - (getgenv().__DSTrialLoadTick or 0) > 3 then
+												getgenv().__DSTrialLoadTick = tick()
+												game:GetService("ReplicatedStorage").Remotes.CommF_:InvokeServer("LoadItem", "Dragonstorm")
+											end
+										end
+										getgenv().AimPos = g.HumanoidRootPart.CFrame
+										if g.Parent and g:FindFirstChild("HumanoidRootPart") and char and char:FindFirstChild("HumanoidRootPart") then
+											local tp = g.HumanoidRootPart.Position
+											local SPIN_R, SPIN_Y, SPIN_SPEED = 100, 50, 200
+											local ang = tick() * (SPIN_SPEED / SPIN_R)
+											local pos = Vector3.new(tp.X + math.cos(ang) * SPIN_R, tp.Y + SPIN_Y, tp.Z + math.sin(ang) * SPIN_R)
+											char.HumanoidRootPart.CFrame = CFrame.lookAt(pos, tp)
+										end
+										local part = g:FindFirstChild("Head") or g:FindFirstChild("HumanoidRootPart")
+										if part and char and char:FindFirstChild("Dragonstorm") then
+											getgenv().SpamGunDragonStorm(part)
+										end
+									end)
+									continue
+								end
 								task.spawn(function()
 									if not game:GetService("Lighting").Blur.Enabled then
 										game:GetService("VirtualInputManager"):SendKeyEvent(true, "E", false, game)
@@ -29701,7 +31075,7 @@ spawn(function()
 				AutoTrialV4()
 			end)
 			if R then
-				print(g, R)
+				WBug(g, R)
 			end
 		end
 		pcall(function()
@@ -29953,7 +31327,7 @@ function GuitarPuzzleProgress()
 						task.wait()
 						fireclickdetector(g[R].ClickDetector)
 					until string.find(tostring(g[R].Line.Rotation.Z), m)
-					print(R, m)
+					WBug(R, m)
 				end
 			end
 		elseif not CommF:InvokeServer("GuitarPuzzleProgress", "Check").Pipes then
@@ -30098,7 +31472,7 @@ function AutoSoulGuitar()
 							Instance.new("IntValue", g).Name = "Ignored"
 						end
 					else
-						print("delete")
+						WBug("delete")
 						for g, g in pairs(game:GetService("Workspace")._WorldOrigin.PlayerSpawns.Pirates:GetChildren()) do
 							if g:FindFirstChild("Ignored") then
 								g:FindFirstChild("Ignored"):Destroy()
@@ -31355,7 +32729,7 @@ function AutoYorumini()
 						Instance.new("IntValue", g).Name = "Ignored"
 					end
 				else
-					print("delete")
+					WBug("delete")
 					for g, g in pairs(game:GetService("Workspace")._WorldOrigin.PlayerSpawns.Pirates:GetChildren()) do
 						if g:FindFirstChild("Ignored") then
 							g:FindFirstChild("Ignored"):Destroy()
@@ -31991,6 +33365,27 @@ function AutoCraftinMagnetVol()
 		ToggleAutoCraftingVolcanicMagnet:SetStage(false)
 	end
 end
+FarmingVolcanoSection.CreateButton({ Title = "Craft Volcanic Magnet" }, function()
+	local ok, err = pcall(function()
+		game:GetService("ReplicatedStorage").Modules.Net["RF/Craft"]:InvokeServer("PossibleHardcode", "Volcanic Magnet")
+	end)
+	if not ok then
+		WLogError(err)
+	end
+end)
+FarmingVolcanoSection.CreateButton({ Title = "Teleport To Dragon Dojo" }, function()
+	local ok, err = pcall(function()
+		game:GetService("ReplicatedStorage").Remotes.CommF_:InvokeServer(
+			"requestEntrance",
+			Vector3.new(5661.5322265625, 1013.0907592773438, -334.9649963378906)
+		)
+		task.wait(0.5)
+		toTarget(CFrame.new(5814.42724609375, 1208.3267822265625, 884.5785522460938))
+	end)
+	if not ok then
+		WLogError(err)
+	end
+end)
 ToggleAutoCraftingVolcanicMagnet = FarmingVolcanoSection.CreateToggle(
 	{ Title = "Auto Crafting Volcanic Magnet", Desc = nil, Default = Settings["Auto Crafting Volcanic Magnet"] or false },
 	function(g)
@@ -32916,7 +34311,7 @@ if not (Drawing and Drawing.new) then
 		getgenv().Drawing = Drawing
 	end)
 	if not okShim then
-		warn("[win] Khong tao duoc ban thay the Drawing, ESP se khong hien")
+		WBug("[Ryzen Hub] Khong tao duoc ban thay the Drawing, ESP se khong hien")
 	end
 end
 function EspSpawnBerry()
@@ -34931,7 +36326,7 @@ a.CreateToggle({ Title = "Boost Fps", Desc = nil, Default = Settings["Boost Fps"
 		pcall(function()
 			game.Players.LocalPlayer.PlayerScripts.OptimizerClientActor:SendMessage("Optimize", true)
 		end)
-		print("Time taken to Fast Mode: ", tick() - Q, R() - s)
+		WBug("Time taken to Fast Mode: ", tick() - Q, R() - s)
 	end
 	SaveSettings("Boost Fps", T)
 end)
@@ -35030,17 +36425,17 @@ if type(SOURCE) == "string" and SOURCE ~= "" then
 		if fn then
 			from = "git"
 		else
-			warn("[win] downloaded file did not compile (wrong URL, 404, or private repo?)")
+			WBug("[Ryzen Hub] downloaded file did not compile (wrong URL, 404, or private repo?)")
 		end
 	else
-		warn("[win] download failed: " .. tostring(body))
+		WBug("[Ryzen Hub] download failed: " .. tostring(body))
 	end
 end
 if not fn then
-	warn("[win] nothing to run: set getgenv().W_SOURCE")
+	WBug("[Ryzen Hub] nothing to run: set getgenv().W_SOURCE")
 	return
 end
-print("[win] running script from " .. from)
+WBug("[Ryzen Hub] running script from " .. from)
 return fn()
 ]==]
 		-- Khong con link git mac dinh: chi dung getgenv().W_SOURCE neu nguoi dung tu dat, khong thi nap ban W/win.lua (hoac win.lua) trong workspace
@@ -35191,7 +36586,7 @@ if not getgenv().WMainLoop then
 				if Settings["Random Devil Fruit"] then
 					if getgenv().DebugGacha then
 						local sw = game:GetService("Players").LocalPlayer.PlayerGui:FindFirstChild("SpinnerWindow")
-						print("[Gacha] vòng lặp: toggle bật, SpinnerWindow =", sw ~= nil, sw and sw.Enabled)
+						WBug("[Gacha] vòng lặp: toggle bật, SpinnerWindow =", sw ~= nil, sw and sw.Enabled)
 					end
 					if
 						not game:GetService("Players").LocalPlayer.PlayerGui:FindFirstChild("SpinnerWindow")
@@ -35241,6 +36636,71 @@ if not getgenv().WMainLoop then
 				WLogError(T)
 			end
 		end
+	end)
+end
+-- ===== Cong them tu hub tham khao (LinkHive): craft thu cong, hop server it nguoi/ping thap, giam do hoa =====
+do
+	local CraftSec = GetItemsMain.CreateSection("Craft Thu Cong")
+	for _, it in ipairs({
+		{ "Dragonheart", "Dragonheart" }, { "Dragonstorm", "Dragonstorm" }, { "Dino Hood", "DinoHood" }, { "T-Rex Skull", "TRexSkull" },
+		{ "Shark Tooth", "SharkTooth" }, { "Terror Jaw", "TerrorJaw" }, { "Shark Anchor", "SharkAnchor" },
+		{ "Leviathan Crown", "LeviathanCrown" }, { "Leviathan Shield", "LeviathanShield" }, { "Leviathan Boat", "LeviathanBoat" },
+		{ "Legendary Scroll", "LegendaryScroll" }, { "Mythical Scroll", "MythicalScroll" },
+	}) do
+		CraftSec.CreateButton({ Title = "Craft " .. it[1] }, function()
+			local ok, r = pcall(function()
+				return game:GetService("ReplicatedStorage").Remotes.CommF_:InvokeServer("CraftItem", "Craft", it[2])
+			end)
+			WBug("[Ryzen Hub craft]", it[2], ok, tostring(r))
+		end)
+	end
+
+	local function hopSorted(by)
+		local ok, res = pcall(function()
+			return game:GetService("HttpService"):JSONDecode(game:HttpGet(
+				("https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=Asc&limit=100"):format(game.PlaceId)))
+		end)
+		if not ok or type(res) ~= "table" or type(res.data) ~= "table" then
+			WBug("[Ryzen Hub hop] khong lay duoc danh sach server")
+			return
+		end
+		local best
+		for _, sv in ipairs(res.data) do
+			if sv.id ~= game.JobId and sv.playing and sv.maxPlayers and sv.playing < sv.maxPlayers - 1 then
+				if not best or (sv[by] or math.huge) < (best[by] or math.huge) then
+					best = sv
+				end
+			end
+		end
+		if not best then
+			WBug("[Ryzen Hub hop] khong co server phu hop")
+			return
+		end
+		WBug("[Ryzen Hub hop]", by, best.id, best.playing, best.ping)
+		pcall(function()
+			game:GetService("TeleportService"):TeleportToPlaceInstance(game.PlaceId, best.id, game.Players.LocalPlayer)
+		end)
+	end
+	HopSecNew.CreateButton({ Title = "Hop server it nguoi nhat" }, function() hopSorted("playing") end)
+	HopSecNew.CreateButton({ Title = "Hop server ping thap nhat" }, function() hopSorted("ping") end)
+
+	SettingFarmMainSection.CreateButton({ Title = "Giam do hoa (Low CPU)" }, function()
+		pcall(function()
+			local T = workspace.Terrain
+			T.WaterWaveSize, T.WaterWaveSpeed, T.WaterReflectance, T.WaterTransparency = 0, 0, 0, 0
+			game.Lighting.GlobalShadows = false
+			settings().Rendering.QualityLevel = "Level01"
+			for _, d in ipairs(workspace:GetDescendants()) do
+				if d:IsA("BasePart") and not d:IsA("Terrain") then
+					d.Material = Enum.Material.Plastic
+					d.Reflectance = 0
+				elseif d:IsA("ParticleEmitter") or d:IsA("Trail") then
+					d.Enabled = false
+				elseif d:IsA("Fire") or d:IsA("Smoke") or d:IsA("Sparkles") or d:IsA("SpotLight") then
+					d.Enabled = false
+				end
+			end
+		end)
 	end)
 end
 pcall(A.FlushDefaults)
